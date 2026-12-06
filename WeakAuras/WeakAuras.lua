@@ -2591,7 +2591,7 @@ function Private.AddMany(tbl, takeSnapshots)
 
   for data in pairs(groups) do
     if not bads[data.id] then
-      if data.type == "dynamicgroup" then
+      if data.regionType == "dynamicgroup" then
         if Private.regions[data.id] and Private.regions[data.id].region then
           Private.regions[data.id].region:ReloadControlledChildren()
         end
@@ -4310,159 +4310,167 @@ function WeakAuras.EnsureString(input)
   return tostring(input);
 end
 
--- Handle coroutines
----@alias threadPriority 'urgent' | 'normal' | 'background' | 'instant'
----@alias threadPool table<string, threadData>
----@class threadData
----@field thread thread
----@field sequence table<string, number> to help debug problems in threads
----@class Threads
----@field pools table<threadPriority, threadPool>
+-- Handle coroutines. WotLK bounded scheduler, 2026.12.06.1.
+-- Deadlines are milliseconds. A running Lua/native call is not preemptible.
 local threads = {
-  frame = CreateFrame("Frame"),
-  size = 0,
-  ---@type table<string, threadPriority>
-  prios = {},
-  pools = {
-    urgent = {},
-    normal = {},
-    background = {},
-    instant = {},
-  },
-};
-
-function Private.GetUrgentThreadBudget()
-  return 15000, 1000
+  frame = CreateFrame("Frame"), size = 0, prios = {},
+  pools = {urgent = {}, normal = {}, background = {}, instant = {}}
+}
+local queues = {urgent = {}, normal = {}, background = {}, instant = {}}
+local cursors = {urgent = 1, normal = 1, background = 1, instant = 1}
+local stats = {revision = "2026.12.06.1", resumes = 0, errors = 0, maxBatch = 0, maxMS = 0}
+threads.MortoizeStability = stats
+local function combat()
+  local value = InCombatLockdown and InCombatLockdown()
+  return value == true or value == 1
 end
-
-do
-
-  ---@type table<threadPriority, true>
-  local validPriorities = {
-    urgent = true,
-    normal = true,
-    background = true,
-    instant = true,
-  }
-
-  -- Add an action to be resumed via OnUpdate
-  ---@param name string
-  ---@param thread thread | function
-  ---@param prio threadPriority?
-  function threads:Add(name, thread, prio)
-    if not prio or not validPriorities[prio] then
-      prio = "normal"
-    end
-    if type(thread) == "function" then
-      thread = coroutine.create(thread)
-    end
-    if not self.prios[name] then
-      self.prios[name] = prio
-      self.pools[prio][name] = {
-        thread = thread,
-        sequence = {}
-      }
-      self.size = self.size + 1
-      self.frame:Show()
+function Private.GetUrgentThreadBudget()
+  return combat() and 1 or 4, 0.1
+end
+local function refreshWorker()
+  if threads.size > 0 and (not combat() or next(threads.pools.urgent) or next(threads.pools.instant)) then
+    threads.frame:Show()
+  else threads.frame:Hide() end
+end
+local function removeQueued(priority, name)
+  local queue = queues[priority]
+  for index, value in ipairs(queue) do
+    if value == name then
+      table.remove(queue, index)
+      if index < cursors[priority] then cursors[priority] = cursors[priority] - 1 end
+      if cursors[priority] > #queue or cursors[priority] < 1 then cursors[priority] = 1 end
+      return
     end
   end
-
-  ---@param name string
-  ---@param prio threadPriority
-  function threads:SetPriority(name, prio)
-    local oldPrio = self.prios[name]
-    if oldPrio and oldPrio ~= prio then
-      self.pools[prio][name] = self.pools[oldPrio][name]
-      self.pools[oldPrio][name] = nil
-      self.prios[name] = prio
-    end
+end
+function threads:Add(name, thread, priority)
+  if self.prios[name] then return false end
+  priority = queues[priority] and priority or "normal"
+  if type(thread) == "function" then thread = coroutine.create(thread) end
+  if type(thread) ~= "thread" then return false end
+  self.prios[name] = priority
+  self.pools[priority][name] = {thread = thread, sequence = {}, estimate = 0.1, sequenceCount = 0}
+  queues[priority][#queues[priority] + 1] = name
+  self.size = self.size + 1
+  refreshWorker()
+  return true
+end
+function threads:SetPriority(name, priority)
+  local previous = self.prios[name]
+  if not previous or not queues[priority] then return false end
+  if previous ~= priority then
+    local value = self.pools[previous][name]
+    self.pools[previous][name] = nil
+    removeQueued(previous, name)
+    self.pools[priority][name] = value
+    self.prios[name] = priority
+    queues[priority][#queues[priority] + 1] = name
   end
-
-  -- Remove an action from OnUpdate
-  ---@param name string
-  function threads:Remove(name)
-    local prio = self.prios[name]
-    if prio then
-      local pool = self.pools[prio]
-      pool[name] = nil
-      self.prios[name] = nil
-      self.size = self.size - 1
-      if self.size == 0 then
-        self.frame:Hide()
-      end
-    end
-  end
-
-
-  ---@param pool threadPool
-  ---@param finish number
-  ---@param defaultEstimate number
-  local function runThreadPool(pool, finish, defaultEstimate)
+  refreshWorker()
+  return true
+end
+function threads:Remove(name)
+  local priority = self.prios[name]
+  if not priority then return end
+  self.pools[priority][name] = nil
+  self.prios[name] = nil
+  removeQueued(priority, name)
+  self.size = self.size - 1
+  refreshWorker()
+end
+local function active(name, value)
+  local priority = threads.prios[name]
+  return priority and threads.pools[priority][name] == value
+end
+local currentDeadline
+local function runThreadPool(priority, finish)
+  local queue, pool = queues[priority], threads.pools[priority]
+  local resumed, skipped = 0, 0
+  -- The count bound also guarantees return with a coarse/stopped profiling clock.
+  while #queue > 0 and resumed < 128 and debugprofilestop() < finish do
+    local index = cursors[priority]
+    local name = queue[index]
+    cursors[priority] = index % #queue + 1
+    local value = pool[name]
     local start = debugprofilestop()
-    if finish <= start then return end
-    local estimates = {}
-    local ok, val1, val2
-    local continue = false
-    repeat
-      continue = false
-      for name, threadData in pairs(pool) do
-        local estimate = estimates[name] or defaultEstimate
-        if debugprofilestop() + estimate > finish then
-          break
-        else
-          continue = true
-          ok, val1, val2 = coroutine.resume(threadData.thread)
-          if not ok then
-            geterrorhandler()(val1 .. '\n' .. debugstack(threadData.thread))
-          end
-          if coroutine.status(threadData.thread) ~= "dead" then
-            estimates[name] = type(val1) == "number" and val1 or defaultEstimate
-            local sequence = val2 or "" --[[@as string]]
-            threadData.sequence[sequence] = (threadData.sequence[sequence] or 0) + 1
-          else
-            threads:Remove(name)
-          end
+    -- Always admit the first small unit; estimates must never starve progress.
+    if coroutine.status(value.thread)=="normal" or coroutine.status(value.thread)=="running" or resumed > 0 and start + value.estimate > finish then
+      skipped = skipped + 1
+      if skipped >= #queue then break end
+    else
+      skipped = 0
+      resumed = resumed + 1
+      local outerDeadline=currentDeadline;currentDeadline=currentDeadline and math.min(currentDeadline,finish) or finish
+      local ok, hint, sequence = coroutine.resume(value.thread)
+      currentDeadline=outerDeadline
+      local elapsed = math.max(0, debugprofilestop() - start)
+      value.estimate = math.max(0.01, value.estimate * 0.5 + elapsed * 0.5)
+      stats.resumes = stats.resumes + 1
+      if not ok or coroutine.status(value.thread) == "dead" then
+        if active(name, value) then threads:Remove(name) end
+        if not ok then
+          stats.errors = stats.errors + 1
+          local message = tostring(hint)
+          if debugstack then message = message .. "\n" .. debugstack(value.thread) end
+          if geterrorhandler then pcall(geterrorhandler(), message) end
+        end
+      else
+        -- Upstream yield hints are retained as diagnostics, not trusted as
+        -- minimum admission times (snapshot hints can be hundreds of ms).
+        value.hint = type(hint) == "number" and hint or nil
+        sequence = tostring(sequence or "")
+        if value.sequence[sequence] or value.sequenceCount < 64 then
+          if not value.sequence[sequence] then value.sequenceCount = value.sequenceCount + 1 end
+          value.sequence[sequence] = (value.sequence[sequence] or 0) + 1
         end
       end
-    until not continue
-  end
-
-
-  ---@param name string
-  ---@param func thread
-  ---@param limit number
-  ---@param defaultEstimate number?
-  function threads:Immediate(name, func, limit, defaultEstimate)
-    self:Add(name, func, "instant")
-    runThreadPool(self.pools.instant, debugprofilestop() + limit, defaultEstimate or 1000)
-    if coroutine.status(func) ~= "dead" then
-      self:SetPriority(name, "urgent")
-    else
-      self:Remove(name)
     end
   end
-
-  -- Setup frame
-  threads.frame:Hide();
-  threads.frame:SetScript("OnUpdate", function()
-    local start = debugprofilestop();
-    local urgentLimit, urgentDefaultEstimate = Private.GetUrgentThreadBudget()
-    runThreadPool(threads.pools.urgent, start + urgentLimit, urgentDefaultEstimate)
-    runThreadPool(threads.pools.normal, start + 20, 1)
-    runThreadPool(threads.pools.background, start + 2, 0.5)
-  end);
-  threads.frame:RegisterEvent("PLAYER_REGEN_ENABLED")
-  threads.frame:RegisterEvent("PLAYER_REGEN_DISABLED")
-  threads.frame:SetScript("OnEvent", function(self, event)
-    if event == "PLAYER_REGEN_ENABLED" and self:IsShown() then
-      self:Hide()
-    elseif event == "PLAYER_REGEN_DISABLED" and not self:IsShown() and threads.size > 0 then
-      self:Show()
-    end
-  end)
+  return resumed
+end
+function threads:Immediate(name, func, limit, defaultEstimate)
+  if not self:Add(name, func, "instant") then return end
+  local budget = Private.GetUrgentThreadBudget()
+  limit = type(limit) == "number" and limit == limit and math.max(0, math.min(limit, budget)) or budget
+  local start = debugprofilestop()
+  local resumed = runThreadPool("instant", math.min(start + limit,currentDeadline or math.huge))
+  stats.maxBatch = math.max(stats.maxBatch, resumed)
+  stats.maxMS = math.max(stats.maxMS, debugprofilestop() - start)
+  if self.prios[name] == "instant" then self:SetPriority(name, "urgent") end
+end
+threads.frame:Hide()
+threads.frame:SetScript("OnUpdate", function()
+  local start = debugprofilestop()
+  local budget = Private.GetUrgentThreadBudget()
+  local resumed
+  if combat() then
+    resumed = runThreadPool("instant", start + budget * 0.5)
+    resumed = resumed + runThreadPool("urgent", start + budget)
+  else
+    resumed = runThreadPool("instant", start + budget * 0.25)
+    resumed = resumed + runThreadPool("urgent", start + budget * 0.5)
+    resumed = resumed + runThreadPool("normal", start + budget * 0.85)
+    resumed = resumed + runThreadPool("background", start + budget)
+  end
+  stats.maxBatch = math.max(stats.maxBatch, resumed)
+  stats.maxMS = math.max(stats.maxMS, debugprofilestop() - start)
+  refreshWorker()
+end)
+threads.frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+threads.frame:RegisterEvent("PLAYER_REGEN_DISABLED")
+threads.frame:SetScript("OnEvent", refreshWorker)
+Private.Threads = threads;
+if WeakAuras then
+  WeakAuras.MortoizePerformance={revision="2026.12.06.1",threads=threads.MortoizeStability,
+    QueueStatus=function()local function count(pool)local n=0;for _ in pairs(pool)do n=n+1 end;return n end;return count(threads.pools.urgent)+count(threads.pools.instant),count(threads.pools.normal),count(threads.pools.background)end,
+    InstallPhases=function(monitor)
+      monitor:Wrap(Private,"ScanForLoads","WA.load-conditions")
+      monitor:Wrap(Private,"LoadDisplays","WA.load-displays")
+      monitor:Wrap(Private,"CreateRegion","WA.create-region")
+      monitor:Wrap(Private,"FinishLoadUnload","WA.finish-load")
+    end}
 end
 
-Private.Threads = threads;
 
 function WeakAuras.RegisterTriggerSystem(types, triggerSystem)
   for _, v in ipairs(types) do

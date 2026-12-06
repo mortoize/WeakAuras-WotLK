@@ -4373,9 +4373,20 @@ do
     Private.StopProfileSystem("generictrigger watch nameplate")
   end
 
-  local function findNewPlate(...)
-    for i = lastChildern + 1, numChildren do
-      local frame = select(i, ...)
+  local discoveryFrames,discoveryIndex
+local discoverySeen=setmetatable({},{__mode="k"})
+local function findNewPlate()
+    if not discoveryFrames then
+        discoveryFrames={WorldGetChildren(WorldFrame)};discoveryIndex=1
+        lastChildern=#discoveryFrames
+    end
+    local started=debugprofilestop and debugprofilestop() or 0
+    local visited=0
+    while discoveryIndex<=#discoveryFrames do
+        local frame=discoveryFrames[discoveryIndex];discoveryIndex=discoveryIndex+1;visited=visited+1
+        if frame and not discoverySeen[frame] then
+            discoverySeen[frame]=true
+
       local _, border, _, _, _, _, nameText = frame:GetRegions()
       if (frame.UnitFrame or (border and border:GetObjectType() == "Texture" and border:GetTexture() == BORDER)) and not nameplateList[frame] then
         frame.nameText = nameText
@@ -4384,18 +4395,20 @@ do
         nameplateShow(frame)
         nameplateList[frame] = true
       end
+        end
+        if visited>=128 or debugprofilestop and debugprofilestop()-started>=0.5 then break end
     end
-  end
+    if discoveryIndex>#discoveryFrames then discoveryFrames=nil;discoveryIndex=nil end
+end
 
   local function nameplatesUpdate(_, elaps)
     lastUpdate = lastUpdate + elaps
-    if lastUpdate < 1 then return end
+    if lastUpdate < 1 and not discoveryFrames then return end
     numChildren = WorldGetNumChildren(WorldFrame)
-    if lastChildern ~= numChildren then
+    if lastChildern ~= numChildren or discoveryFrames then
       Private.StartProfileSystem("generictrigger watch nameplate")
-      findNewPlate(WorldGetChildren(WorldFrame))
+      findNewPlate()
       Private.StopProfileSystem("generictrigger watch nameplate")
-      lastChildern = numChildren
     end
     lastUpdate = 0
   end

@@ -343,11 +343,23 @@ local function GetUnitId(guid, name)
 end
 
 -- Tries to get a working unitId and calls the given UnitXXX() function
+-- Mortoize stability overlay 2026.12.05.1; preserve upstream minor.
 local function UnitDispatch(func, guid, name)
-	local unit = GetUnitId(guid, name)
-	if not unit then return 0 end
-	return func(unit)
+    if type(func) ~= "function" or type(guid) ~= "string" or guid == "" then return 0 end
+    local unit = GetUnitId(guid, name)
+    if not unit or not UnitExists(unit) or UnitGUID(unit) ~= guid then return 0 end
+    local ok, value = pcall(func, unit)
+    if not ok or type(value) ~= "number" or value ~= value or value < 0 or value == math.huge then return 0 end
+    return value
 end
+lib.MortoizeUnitDispatchFix = {
+    revision = "2026.12.05.1",
+    IsCurrent = function()
+        local selected, minor = LibStub:GetLibrary(MAJOR, true)
+        return selected == lib and minor == MINOR
+    end,
+}
+
 
 --------------------
 -- Core functions --
