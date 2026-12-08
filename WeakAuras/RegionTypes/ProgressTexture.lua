@@ -164,10 +164,14 @@ local properties = {
 
 Private.regionPrototype.AddProperties(properties, default);
 
-local function GetProperties(data)
+local function GetProperties(data, forRuntime)
   local overlayInfo = Private.GetOverlayInfo(data);
   local auraProperties = CopyTable(properties)
-  auraProperties.progressSource.values = Private.GetProgressSourcesForUi(data)
+  if forRuntime then
+    auraProperties.progressSource.values = Private.GetProgressSourcesForUi(data, nil, true)
+  else
+    auraProperties.progressSource.values = Private.GetProgressSourcesForUi(data)
+  end
   if (overlayInfo and next(overlayInfo)) then
     for id, display in ipairs(overlayInfo) do
       auraProperties["overlays." .. id] = {
@@ -968,3 +972,4 @@ local function validate(data)
 end
 
 Private.RegisterRegionType("progresstexture", create, modify, default, GetProperties, validate);
+Private.regionTypes.progresstexture.propertiesForRuntime = function(data) return GetProperties(data, true) end

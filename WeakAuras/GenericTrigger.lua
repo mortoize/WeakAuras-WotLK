@@ -4377,10 +4377,15 @@ do
 local discoverySeen=setmetatable({},{__mode="k"})
 local function findNewPlate()
     if not discoveryFrames then
+        local monitor=_G.MortoizeStabilityMonitor
+        local token=monitor and monitor.running and monitor:Begin("WA.nameplates.snapshot")
         discoveryFrames={WorldGetChildren(WorldFrame)};discoveryIndex=1
+        if token then monitor:Finish(token) end
         lastChildern=#discoveryFrames
     end
     local started=debugprofilestop and debugprofilestop() or 0
+    local monitor=_G.MortoizeStabilityMonitor
+    local token=monitor and monitor.running and monitor:Begin("WA.nameplates.scan")
     local visited=0
     while discoveryIndex<=#discoveryFrames do
         local frame=discoveryFrames[discoveryIndex];discoveryIndex=discoveryIndex+1;visited=visited+1
@@ -4398,6 +4403,7 @@ local function findNewPlate()
         end
         if visited>=128 or debugprofilestop and debugprofilestop()-started>=0.5 then break end
     end
+    if token then monitor:Finish(token) end
     if discoveryIndex>#discoveryFrames then discoveryFrames=nil;discoveryIndex=nil end
 end
 

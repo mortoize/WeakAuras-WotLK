@@ -630,9 +630,10 @@ function Private.GetSubRegionProperties(data, properties)
   end
 end
 
-function Private.GetProperties(data)
+function Private.GetProperties(data, forRuntime)
   local properties;
-  local propertiesFunction = Private.regionTypes[data.regionType] and Private.regionTypes[data.regionType].properties;
+  local regionType = Private.regionTypes[data.regionType]
+  local propertiesFunction = regionType and ((forRuntime and regionType.propertiesForRuntime) or regionType.properties)
   if (type(propertiesFunction) == "function") then
     properties = propertiesFunction(data);
   elseif propertiesFunction then
@@ -781,7 +782,7 @@ local function ConstructConditionFunction(data)
   table.insert(ret, "    Private.ExecEnv.CancelConditionCheck(uid, cloneId)")
   table.insert(ret, "  end\n")
 
-  local properties = Private.GetProperties(data)
+  local properties = Private.GetProperties(data, true)
 
   -- Now build a property + change list
   -- Second Loop deals with conditions that are no longer active

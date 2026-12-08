@@ -179,7 +179,7 @@ local properties = {
 
 Private.regionPrototype.AddProperties(properties, default);
 
-local function GetProperties(data)
+local function GetProperties(data, forRuntime)
   local overlayInfo = Private.GetOverlayInfo(data);
   local auraProperties = CopyTable(properties)
   if (overlayInfo and next(overlayInfo)) then
@@ -194,7 +194,11 @@ local function GetProperties(data)
   end
 
   auraProperties.iconSource.values = Private.IconSources(data)
-  auraProperties.progressSource.values = Private.GetProgressSourcesForUi(data)
+  if forRuntime then
+    auraProperties.progressSource.values = Private.GetProgressSourcesForUi(data, nil, true)
+  else
+    auraProperties.progressSource.values = Private.GetProgressSourcesForUi(data)
+  end
   return auraProperties;
 end
 
@@ -1432,3 +1436,4 @@ end
 
 -- Register new region type with WeakAuras
 Private.RegisterRegionType("aurabar", create, modify, default, GetProperties, validate);
+Private.regionTypes.aurabar.propertiesForRuntime = function(data) return GetProperties(data, true) end

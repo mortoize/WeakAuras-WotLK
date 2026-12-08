@@ -108,10 +108,14 @@ local properties = {
 
 Private.regionPrototype.AddProperties(properties, default);
 
-local function GetProperties(data)
+local function GetProperties(data, forRuntime)
   local result = CopyTable(properties)
   result.iconSource.values = Private.IconSources(data)
-  result.progressSource.values = Private.GetProgressSourcesForUi(data)
+  if forRuntime then
+    result.progressSource.values = Private.GetProgressSourcesForUi(data, nil, true)
+  else
+    result.progressSource.values = Private.GetProgressSourcesForUi(data)
+  end
   return result
 end
 
@@ -660,3 +664,4 @@ local function validate(data)
 end
 
 Private.RegisterRegionType("icon", create, modify, default, GetProperties, validate)
+Private.regionTypes.icon.propertiesForRuntime = function(data) return GetProperties(data, true) end

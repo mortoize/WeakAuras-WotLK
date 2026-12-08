@@ -1192,6 +1192,36 @@ function Private.LoginMessage()
   return loginMessage
 end
 
+-- Startup observations are runtime-only; never replay historical alerts.
+local startupEncounter, startupPhase = nil, "waiting"
+local startupBridgeErrors, startupEncounterEvents = 0, 0
+function Private.SetStartupPhase(phase) startupPhase = phase end
+function Private.ClearStartupEncounter() startupEncounter = nil end
+function Private.PrepareStartupBossMods()
+  local boss = Private.ExecEnv and Private.ExecEnv.BossMods
+  local adapter = boss and boss.DBM
+  if type(DBM) ~= "table" or type(DBM.RegisterCallback) ~= "function" or type(adapter) ~= "table" then return end
+  for _, key in ipairs({"RegisterTimer", "RegisterStage"}) do
+    if type(adapter[key]) == "function" then
+      local ok, why = pcall(adapter[key], adapter)
+      if not ok then
+        startupBridgeErrors = startupBridgeErrors + 1
+        if geterrorhandler then pcall(geterrorhandler(), why) end
+      end
+    end
+  end
+end
+function Private.GetStartupStatus()
+  local boss = Private.ExecEnv and Private.ExecEnv.BossMods
+  local adapter = boss and boss.DBM
+  local events = adapter and adapter.registeredEvents or {}
+  return {phase=startupPhase,loginFinished=loginFinished,paused=paused,squelch=squelch_actions,
+    dbmAvailable=type(DBM)=="table" and type(DBM.RegisterCallback)=="function",
+    dbmTimerReady=(events.DBM_TimerBegin or events.DBM_TimerStart) and events.DBM_TimerStop==true and events.DBM_TimerUpdate==true or false,
+    dbmStageReady=events.DBM_SetStage==true,bridgeErrors=startupBridgeErrors,
+    earlyEncounterEvents=startupEncounterEvents,pendingEncounter=startupEncounter~=nil}
+end
+
 local function CheckForPreviousEncounter()
   if (UnitAffectingCombat ("player") or InCombatLockdown()) then
     for i = 1, 5 do
@@ -1212,6 +1242,9 @@ end
 
 function Private.Login(takeNewSnapshots)
   local loginThread = coroutine.create(function()
+    loginFinished = false
+    if Private.SetStartupPhase then Private.SetStartupPhase("loading") end
+    if Private.PrepareStartupBossMods then Private.PrepareStartupBossMods() end
     Private.Pause();
     coroutine.yield(0.1, "login check history")
     if db.history then
@@ -1253,7 +1286,13 @@ function Private.Login(takeNewSnapshots)
     coroutine.yield(0.5, "login register load events");
     Private.RegisterLoadEvents();
     coroutine.yield(50, "login resume");
+    local monitor=_G.MortoizeStabilityMonitor
+    local phase=monitor and monitor.running and monitor:Begin("WA.login-resume")
+    if Private.ApplyStartupEncounter then Private.ApplyStartupEncounter(false) end
+    if Private.SetStartupPhase then Private.SetStartupPhase("resuming") end
     Private.Resume();
+    if phase then monitor:Finish(phase) end
+    if Private.SetStartupPhase then Private.SetStartupPhase("callbacks") end
     coroutine.yield(10, "login run callbacks");
 
     local nextCallback = loginQueue[1];
@@ -1269,6 +1308,8 @@ function Private.Login(takeNewSnapshots)
     end
 
     loginFinished = true
+    if Private.ApplyStartupEncounter then Private.ApplyStartupEncounter(true) end
+    if Private.SetStartupPhase then Private.SetStartupPhase("ready") end
     -- Tell Dynamic Groups that we are done with login
     for _, region in pairs(Private.regions) do
       if (region.region and region.region.RunDelayedActions) then
@@ -1356,6 +1397,7 @@ loadedFrame:SetScript("OnEvent", function(self, event, ...)
       Private.ClearAuraEnvironment(id)
     end
   elseif event == "PLAYER_LEAVING_WORLD" then
+    if Private.ClearStartupEncounter then Private.ClearStartupEncounter() end
     inLoadingScreen = true
   else
     local callback
@@ -1368,6 +1410,8 @@ loadedFrame:SetScript("OnEvent", function(self, event, ...)
         local remainingSquelch = db.login_squelch_time - elapsed
         if remainingSquelch > 0 then
           timer:ScheduleTimer(function() squelch_actions = false; end, remainingSquelch); -- No sounds while loading
+        else
+          squelch_actions = false
         end
         Private.InitializeEncounterAndZoneLists()
       end
@@ -1504,6 +1548,27 @@ local function CreateEncounterTable(encounter_id)
   timer:ScheduleTimer(StoreBossGUIDs, 2)
 
   return WeakAuras.CurrentEncounter
+end
+
+-- Apply only the latest authoritative encounter context, not missed cast/announce events.
+function Private.ApplyStartupEncounter(recheck)
+  local pending = startupEncounter
+  if not pending then return false end
+  startupEncounter = nil
+  if pending.zone and GetRealZoneText and pending.zone ~= GetRealZoneText() then
+    DestroyEncounterTable()
+    if recheck then Private.ScanForLoads() end
+    return false
+  end
+  if recheck then
+    Private.ScanForLoads(nil,pending.event,unpack(pending.args,1,pending.args.n))
+  elseif pending.event == "ENCOUNTER_START" then
+    CreateEncounterTable(tonumber(pending.args[1]))
+    StoreBossGUIDs()
+  else
+    DestroyEncounterTable()
+  end
+  return true
 end
 
 local pausedOptionsProcessing = false;
@@ -1731,6 +1796,15 @@ end
 
 function Private.ScanForLoads(toCheck, event, arg1, ...)
   if not WeakAuras.IsLoginFinished() then
+    if event == "ENCOUNTER_START" or event == "ENCOUNTER_END" then
+      local id = tonumber(arg1)
+      if event == "ENCOUNTER_END" or id and id >= 0 and id < math.huge and id == math.floor(id) then
+        local name, difficulty, size, success = ...
+        startupEncounter = {event=event,zone=GetRealZoneText and GetRealZoneText(),
+          args={n=math.min(5,1+select("#",...)),arg1,name,difficulty,size,success}}
+        startupEncounterEvents = startupEncounterEvents + 1
+      end
+    end
     return
   end
   scanForLoadsImpl(toCheck, event, arg1, ...)
@@ -2551,7 +2625,10 @@ function Private.AddMany(tbl, takeSnapshots)
       bads[data.id] = true
     else
       local oldSnapshot = oldSnapshots[data.uid] or nil
+      local monitor=_G.MortoizeStabilityMonitor
+      local phase=monitor and monitor.running and monitor:Begin("WA.pre-add",data.uid)
       local ok, err = pcall(WeakAuras.PreAdd, data, oldSnapshot)
+      if phase then monitor:Finish(phase) end
       if not ok then
         Private.GetErrorHandlerUid(data.uid, "PreAdd")(err)
         prettyPrint(L["Unable to modernize aura '%s'. This is probably due to corrupt data or a bad migration, please report this to the WeakAuras team."]:format(data.id))
@@ -2571,7 +2648,10 @@ function Private.AddMany(tbl, takeSnapshots)
       if data.parent and bads[data.parent] then
         bads[data.id] = true
       else
+        local monitor=_G.MortoizeStabilityMonitor
+        local phase=monitor and monitor.running and monitor:Begin("WA.add",data.uid)
         local ok, err = pcall(pAdd, data)
+        if phase then monitor:Finish(phase) end
         if not ok then
           Private.GetErrorHandlerUid(data.uid, "pAdd")(err)
           bads[data.id] = true
@@ -3024,6 +3104,7 @@ end
 
 function pAdd(data, simpleChange)
   local id = data.id;
+  local monitor = _G.MortoizeStabilityMonitor
   if not(id) then
     error("Improper arguments to WeakAuras.Add - id not defined");
     return;
@@ -3109,10 +3190,13 @@ function pAdd(data, simpleChange)
         data.triggers.activeTriggerMode = Private.trigger_modes.first_active;
       end
 
+      local addPhase = monitor and monitor.running and monitor:Begin("WA.add.triggers", data.uid)
       for _, triggerSystem in pairs(triggerSystems) do
         triggerSystem.Add(data);
       end
 
+      if addPhase then monitor:Finish(addPhase) end
+      addPhase = monitor and monitor.running and monitor:Begin("WA.add.load-rules", data.uid)
       local loadFuncStr, events = ConstructFunction(load_prototype, data.load);
       for event, eventData in pairs(loadEvents) do
         eventData[id] = nil
@@ -3132,9 +3216,14 @@ function pAdd(data, simpleChange)
         triggerLogicFunc = WeakAuras.LoadFunction("return "..(data.triggers.customTriggerLogic or ""), data.id);
       end
 
+      if addPhase then monitor:Finish(addPhase) end
+      addPhase = monitor and monitor.running and monitor:Begin("WA.add.actions", data.uid)
       LoadCustomActionFunctions(data);
+      if addPhase then monitor:Finish(addPhase) end
+      addPhase = monitor and monitor.running and monitor:Begin("WA.add.conditions", data.uid)
       Private.LoadConditionPropertyFunctions(data);
       Private.LoadConditionFunction(data)
+      if addPhase then monitor:Finish(addPhase) end
 
       loadFuncs[id] = loadFunc;
       loadFuncsForOptions[id] = loadForOptionsFunc;
@@ -3175,11 +3264,13 @@ function pAdd(data, simpleChange)
       end
     end
 
+    local notifyPhase = monitor and monitor.running and monitor:Begin("WA.add.notifications", data.uid)
     Private.UpdateSoundIcon(data)
     if not WeakAuras.IsDBMRegistered() then
       Private.WarnEncounterEvent(data)
     end
     Private.callbacks:Fire("Add", data.uid, data.id, data, simpleChange)
+    if notifyPhase then monitor:Finish(notifyPhase) end
   end
 end
 
@@ -3214,6 +3305,8 @@ function Private.AddParents(data)
 end
 
 function Private.SetRegion(data, cloneId)
+  local monitor=_G.MortoizeStabilityMonitor
+  local phase=monitor and monitor.running and monitor:Begin("WA.set-region",data and data.uid)
   local regionType = data.regionType;
   if not(regionType) then
     error("Improper arguments to Private.SetRegion - regionType not defined in ".. data.id)
@@ -3298,6 +3391,7 @@ function Private.SetRegion(data, cloneId)
       if(anim_cancelled) then
         Private.Animate("display", data.uid, "main", data.animation.main, region, false, nil, true, cloneId);
       end
+      if phase then monitor:Finish(phase) end
       return region;
     end
   end
@@ -3357,13 +3451,20 @@ end
 
 --- Ensures that a region/clone exists and returns it
 function Private.EnsureRegion(id, cloneId)
+  local monitor=_G.MortoizeStabilityMonitor
+  local info=monitor and monitor.running and db.displays[id]
+  local phase=monitor and monitor.running and monitor:Begin("WA.ensure-region",info and info.uid)
   -- Even if we are asked to only create a clone, we create the default region
   -- too.
   EnsureRegion(id)
   if(cloneId and cloneId ~= "") then
-    return EnsureClone(id, cloneId);
+    local result=EnsureClone(id, cloneId)
+    if phase then monitor:Finish(phase) end
+    return result
   end
-  return WeakAuras.GetRegion(id)
+  local result=WeakAuras.GetRegion(id)
+  if phase then monitor:Finish(phase) end
+  return result
 end
 
 ---returns the region, if it exists
@@ -3932,7 +4033,7 @@ do
   end
 
   local progressValueConstants = {}
-  setmetatable(progressValueConstants, {_mode = "v"})
+  setmetatable(progressValueConstants, {__mode = "v"})
 
   function Private.GetProgressValueConstant(v)
     if v == nil then
@@ -3951,7 +4052,7 @@ do
   end
 end
 
-function Private.GetProgressSourcesForUi(data, subelement)
+function Private.GetProgressSourcesForUi(data, subelement, metadataOnly)
   local values
 
   if subelement then
@@ -3967,6 +4068,9 @@ function Private.GetProgressSourcesForUi(data, subelement)
   end
 
   local triggerValues = Private.GetProgressSources(data)
+  -- Metadata producers can execute authored code; keep them even when the
+  -- condition compiler does not need formatted, interned UI choices.
+  if metadataOnly then return nil end
   for _, e in ipairs(triggerValues) do
     if e.trigger and e.property then
       values[{e.trigger, e.property}] = {L["Trigger %s"]:format(e.trigger), e.display}
@@ -4401,7 +4505,11 @@ local function runThreadPool(priority, finish)
       skipped = 0
       resumed = resumed + 1
       local outerDeadline=currentDeadline;currentDeadline=currentDeadline and math.min(currentDeadline,finish) or finish
+      local monitor=_G.MortoizeStabilityMonitor
+      local token=monitor and monitor.running and monitor:Begin("WA.resume."..priority,
+        (name=="login" and "login:" or "worker:")..tostring(value.lastYield or "initial"))
       local ok, hint, sequence = coroutine.resume(value.thread)
+      if token then monitor:Finish(token) end
       currentDeadline=outerDeadline
       local elapsed = math.max(0, debugprofilestop() - start)
       value.estimate = math.max(0.01, value.estimate * 0.5 + elapsed * 0.5)
@@ -4419,6 +4527,7 @@ local function runThreadPool(priority, finish)
         -- minimum admission times (snapshot hints can be hundreds of ms).
         value.hint = type(hint) == "number" and hint or nil
         sequence = tostring(sequence or "")
+        value.lastYield=sequence
         if value.sequence[sequence] or value.sequenceCount < 64 then
           if not value.sequence[sequence] then value.sequenceCount = value.sequenceCount + 1 end
           value.sequence[sequence] = (value.sequence[sequence] or 0) + 1
@@ -4448,7 +4557,12 @@ threads.frame:SetScript("OnUpdate", function()
     resumed = resumed + runThreadPool("urgent", start + budget)
   else
     resumed = runThreadPool("instant", start + budget * 0.25)
-    resumed = resumed + runThreadPool("urgent", start + budget * 0.5)
+    local share = 0.5
+    if threads.prios.login == "urgent" and not next(threads.pools.normal) and not next(threads.pools.background) then
+      share = 1
+      stats.borrowedLoginFrames = (stats.borrowedLoginFrames or 0) + 1
+    end
+    resumed = resumed + runThreadPool("urgent", start + budget * share)
     resumed = resumed + runThreadPool("normal", start + budget * 0.85)
     resumed = resumed + runThreadPool("background", start + budget)
   end
@@ -4461,12 +4575,14 @@ threads.frame:RegisterEvent("PLAYER_REGEN_DISABLED")
 threads.frame:SetScript("OnEvent", refreshWorker)
 Private.Threads = threads;
 if WeakAuras then
-  WeakAuras.MortoizePerformance={revision="2026.12.06.1",threads=threads.MortoizeStability,
+  WeakAuras.MortoizePerformance={revision="2026.12.08.7",threads=threads.MortoizeStability,
+    inlinePhases={['WA.pre-add']=true,['WA.add']=true,['WA.set-region']=true,
+      ['WA.ensure-region']=true,['WA.login-resume']=true},
+    StartupStatus=Private.GetStartupStatus,
     QueueStatus=function()local function count(pool)local n=0;for _ in pairs(pool)do n=n+1 end;return n end;return count(threads.pools.urgent)+count(threads.pools.instant),count(threads.pools.normal),count(threads.pools.background)end,
     InstallPhases=function(monitor)
       monitor:Wrap(Private,"ScanForLoads","WA.load-conditions")
       monitor:Wrap(Private,"LoadDisplays","WA.load-displays")
-      monitor:Wrap(Private,"CreateRegion","WA.create-region")
       monitor:Wrap(Private,"FinishLoadUnload","WA.finish-load")
     end}
 end

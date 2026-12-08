@@ -1,0 +1,61 @@
+name: Startup regressions
+
+on:
+  push:
+    paths:
+      - 'WeakAuras/WeakAuras.lua'
+      - 'WeakAuras/GenericTrigger.lua'
+      - 'WeakAuras/RegionTypes/RegionPrototype.lua'
+      - 'WeakAuras/Conditions.lua'
+      - 'WeakAuras/RegionTypes/*.lua'
+      - '.github/scripts/tests/test-startup.lua'
+      - '.github/scripts/tests/test-progress-values.lua'
+      - '.github/scripts/tests/test-runtime-properties.lua'
+      - '.github/scripts/tests/test-custom-variable-metadata.lua'
+      - '.github/scripts/tests/test-progress-choice-work.lua'
+      - '.github/workflows/test-startup.yml'
+  pull_request:
+    paths:
+      - 'WeakAuras/WeakAuras.lua'
+      - 'WeakAuras/GenericTrigger.lua'
+      - 'WeakAuras/RegionTypes/RegionPrototype.lua'
+      - 'WeakAuras/Conditions.lua'
+      - 'WeakAuras/RegionTypes/*.lua'
+      - '.github/scripts/tests/test-startup.lua'
+      - '.github/scripts/tests/test-progress-values.lua'
+      - '.github/scripts/tests/test-runtime-properties.lua'
+      - '.github/scripts/tests/test-custom-variable-metadata.lua'
+      - '.github/scripts/tests/test-progress-choice-work.lua'
+      - '.github/workflows/test-startup.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  startup:
+    runs-on: ubuntu-latest
+    env:
+      LUA_VERSION: 5.1.5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        id: lua
+        with:
+          path: .lua
+          key: ${{ runner.os }}-lua-${{ env.LUA_VERSION }}
+      - name: Install Lua
+        if: steps.lua.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libreadline-dev libncurses-dev
+          curl --fail --location https://www.lua.org/ftp/lua-${LUA_VERSION}.tar.gz | tar -xz
+          cd lua-${LUA_VERSION}
+          make linux
+          make INSTALL_TOP="$GITHUB_WORKSPACE/.lua" install
+      - name: Run startup, progress and metadata regressions
+        run: |
+          .lua/bin/lua .github/scripts/tests/test-startup.lua
+          .lua/bin/lua .github/scripts/tests/test-progress-values.lua
+          .lua/bin/lua .github/scripts/tests/test-custom-variable-metadata.lua
+          .lua/bin/lua .github/scripts/tests/test-runtime-properties.lua
+          .lua/bin/lua .github/scripts/tests/test-progress-choice-work.lua
