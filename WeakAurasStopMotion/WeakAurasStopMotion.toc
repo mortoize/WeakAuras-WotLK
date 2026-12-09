@@ -8,3 +8,5 @@
 ## Dependencies: WeakAuras
 
 StopMotionTextures.lua
+
+## X-Mortoize-Release: 2026.12.9

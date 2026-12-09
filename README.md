@@ -1,3 +1,13 @@
+# WeakAuras-WotLK 2026.12.9
+
+[Download stable installer](https://github.com/mortoize/WeakAuras-WotLK/releases/download/v2026.12.9/WeakAuras-WotLK-Mortoize-2026.12.9.zip) · [Maintenance release notes](MORTOIZE_RELEASE.md)
+
+Retain reviewed startup/progress/metadata repairs and the separately frozen original-WotLK LibGetFrame minor76/76-wotlk.1.
+
+Upstream documentation and original author/license notices follow.
+
+---
+
 <div align="center">
 
 # WeakAuras WotLK (3.3.5a)

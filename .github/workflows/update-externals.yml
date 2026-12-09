@@ -2,6 +2,7 @@ name: Update Externals
 
 on:
   schedule:
+    if: github.repository_owner != 'mortoize'
     # Check the day interval below so month boundaries do not reset the cadence.
     - cron: '23 4 * * *'
   workflow_dispatch:
@@ -31,7 +32,7 @@ jobs:
   update:
     name: Update ${{ matrix.name }}
     needs: schedule
-    if: needs.schedule.outputs.due == 'true'
+    if: github.repository_owner != 'mortoize' && needs.schedule.outputs.due == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:

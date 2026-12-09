@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   autoclose:
+    if: github.repository_owner != 'mortoize'
     runs-on: ubuntu-latest
     steps:
       - name: Close Issues/PRs labeled 'Auto Close' after 2 days, if label set by collaborator and no recent comments

@@ -93,3 +93,5 @@ SubRegionTypes\LinearProgressTexture.lua
 
 #Misc
 DiscordList.lua
+
+## X-Mortoize-Release: 2026.12.9

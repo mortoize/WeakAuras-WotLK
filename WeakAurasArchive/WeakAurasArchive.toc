@@ -8,3 +8,5 @@
 ## LoadOnDemand: 1
 ## SavedVariables: WeakAurasArchive
 ## Dependencies: WeakAuras
+
+## X-Mortoize-Release: 2026.12.9

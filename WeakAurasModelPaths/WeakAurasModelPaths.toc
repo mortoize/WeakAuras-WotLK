@@ -17,3 +17,5 @@
 ## Dependencies: WeakAuras, WeakAurasOptions
 
 ModelPaths.lua
+
+## X-Mortoize-Release: 2026.12.9
