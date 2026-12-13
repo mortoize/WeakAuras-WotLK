@@ -462,7 +462,7 @@ local function ScanFrames(depth, frame, ...)
       end
     end
   end
-  ScanFrames(depth, ...)
+  return ScanFrames(depth, ...)
 end
 
 local status = "ready"
@@ -484,10 +484,25 @@ coroutineFrame:SetScript("OnUpdate", function()
   -- Limit to 5ms per frame
   StartProfiling("scan frames")
   while debugprofilestop() - start < 5 and coroutine.status(co) ~= "dead" do
-    coroutine.resume(co, 0, UIParent)
+    local ok, message = coroutine.resume(co, 0, UIParent)
+    if not ok then
+      -- A failed traversal is not a new complete generation. Keep the last
+      -- published maps and discard both staging maps and their pending diffs.
+      wipe(FrameToFrameName.cache)
+      wipe(FrameToUnit.cache)
+      FrameToUnit:Reset()
+      co = nil
+      status = "ready"
+      coroutineFrame:Hide()
+      StopProfiling("scan frames")
+      local handler = geterrorhandler and geterrorhandler()
+      if handler then pcall(handler, message) end
+      return
+    end
   end
   StopProfiling("scan frames")
   if coroutine.status(co) == "dead" then
+    co = nil
     StartProfiling("callbacks")
     FrameToFrameName:WriteCache()
     FrameToUnit:CalcRemoved()

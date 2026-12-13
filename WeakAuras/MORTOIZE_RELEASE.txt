@@ -13,3 +13,6 @@ Addon folders:
 - `WeakAurasOptions`
 - `WeakAurasStopMotion`
 - `WeakAurasTemplates`
+
+
+2026-12-13 RC1: includes the later own-main Prototypes/WeakAuras/ImportExport fixes and the six-file mortoize/LibGetFrame WotLK snapshot 76-wotlk.2-RC1 at 6035da9749e7014dc9ba482db97b4023d312914e. Genuine LibStub minor76 retained; no modern-upstream sync or withdrawn scanner rewrite. Native raid acceptance remains pending.

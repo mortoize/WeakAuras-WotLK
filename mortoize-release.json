@@ -2,8 +2,8 @@
   "schema": 1,
   "addon": "WeakAuras-WotLK",
   "repository": "mortoize/WeakAuras-WotLK",
-  "version": "2026.12.9",
-  "asset": "WeakAuras-WotLK-Mortoize-2026.12.9.zip",
+  "version": "2026.12.13-RC1",
+  "asset": "WeakAuras-WotLK-Mortoize-2026.12.13-RC1.zip",
   "roots": [
     "WeakAuras",
     "WeakAurasArchive",
@@ -886,7 +886,7 @@
     "WeakAurasTemplates": "5.22.1"
   },
   "frozen_files": {
-    "WeakAuras/Libs/LibGetFrame-1.0/LibGetFrame-1.0.lua": "454bd354588b7397c38244a483b9abdbf2b7be679c801f71cde4010d10107035",
+    "WeakAuras/Libs/LibGetFrame-1.0/LibGetFrame-1.0.lua": "cb445212c683d40a56934f5d45a19d78bc493251281788126bde6e7b355485fd",
     "WeakAuras/Libs/LibGetFrame-1.0/LibGetFrame-1.0.xml": "27925d85efa7b937e682b3f0d75f7ec36c23135868cbf198f27c1a003516116e",
     "WeakAuras/Libs/LibGetFrame-1.0/LICENCE.txt": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
     "WeakAuras/Libs/LibGetFrame-1.0/CallbackHandler-1.0/CallbackHandler-1.0.lua": "0523dc573c6cb4897e41bc44ab71d3c1a4f1b2745cf4262a2df1b4480d012faa",
@@ -897,5 +897,20 @@
   "build_time_files": [
     "WeakAuras/Init.lua",
     "WeakAuras/Libs/Archivist/Archivist.lua"
-  ]
+  ],
+  "libgetframe_source": {
+    "repository": "mortoize/LibGetFrame",
+    "branch": "wotlk-3.3.5a",
+    "commit": "6035da9749e7014dc9ba482db97b4023d312914e",
+    "version": "76-wotlk.2-RC1",
+    "libstub_minor": 76,
+    "files": {
+      "WeakAuras/Libs/LibGetFrame-1.0/LibGetFrame-1.0.lua": "cb445212c683d40a56934f5d45a19d78bc493251281788126bde6e7b355485fd",
+      "WeakAuras/Libs/LibGetFrame-1.0/LibGetFrame-1.0.xml": "27925d85efa7b937e682b3f0d75f7ec36c23135868cbf198f27c1a003516116e",
+      "WeakAuras/Libs/LibGetFrame-1.0/LICENCE.txt": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+      "WeakAuras/Libs/LibGetFrame-1.0/CallbackHandler-1.0/CallbackHandler-1.0.lua": "0523dc573c6cb4897e41bc44ab71d3c1a4f1b2745cf4262a2df1b4480d012faa",
+      "WeakAuras/Libs/LibGetFrame-1.0/CallbackHandler-1.0/CallbackHandler-1.0.xml": "9310765c5310a395652e60a04f378e836785deb6f0b7181a448c74751d6f0185",
+      "WeakAuras/Libs/LibGetFrame-1.0/LibStub/LibStub.lua": "f378dd3e36f8c6cf6e72bdb79a41171649f59b07d6489ff3e7dab94403a2e9b1"
+    }
+  }
 }
