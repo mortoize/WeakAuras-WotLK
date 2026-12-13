@@ -1,18 +1,13 @@
-# WeakAuras-WotLK 2026.12.9
+# WeakAuras-WotLK 2026.12.13-RC1
 
-Stable Mortoize maintenance release for original WoW3.3.5a/build12340/Interface30300/Lua5.1.
+Mortoize RC maintenance release for original WoW 3.3.5a/build 12340/Interface 30300/Lua 5.1.
 
-Retain reviewed startup/progress/metadata repairs and the separately frozen original-WotLK LibGetFrame minor76/76-wotlk.1.
+Includes the later own-default-branch fixes in Prototypes.lua, WeakAuras.lua and ImportExport.lua, preserving reviewed startup/progress/custom-metadata/runtime-property behavior.
 
-Original upstream addon version metadata, APIs, saved-data names and licenses are preserved. X-Mortoize-Release identifies this maintenance package. Install every listed addon folder with WoW closed and keep WTF/SavedVariables. Offline checks do not claim new native raid/server/render acceptance. No upstream PR is created.
+Embeds all six files of mortoize/LibGetFrame wotlk-3.3.5a commit 5bb7bed5a629a7a1172c2f0b7ae48c2692a18597, package version 76-wotlk.2-RC1. Includes bounded sibling traversal and failed-scan recovery fixes. Genuine LibStub minor 76, original public API, callbacks and licenses are preserved. No modern upstream update, artificial minor increase or withdrawn scanner rewrite.
 
-Addon folders:
-- `WeakAuras`
-- `WeakAurasArchive`
-- `WeakAurasModelPaths`
-- `WeakAurasOptions`
-- `WeakAurasStopMotion`
-- `WeakAurasTemplates`
+The 23 WeakAuras regressions pass against source and the actual extracted installer. All six maintained LibGetFrame regressions pass against the actual installer; its six embedded hashes match our standalone fork. Native raid/combat/render acceptance remains pending; this is an RC.
 
+Upstream native addon versions and saved-data ownership are preserved. X-Mortoize-Release identifies the fork package. Install all listed addon folders with WoW closed and preserve WTF/SavedVariables. Publication does not install or launch the game. No upstream PR is created.
 
-2026-12-13 RC1: includes the later own-main Prototypes/WeakAuras/ImportExport fixes and the six-file mortoize/LibGetFrame WotLK snapshot 76-wotlk.2-RC1 at 6035da9749e7014dc9ba482db97b4023d312914e. Genuine LibStub minor76 retained; no modern-upstream sync or withdrawn scanner rewrite. Native raid acceptance remains pending.
+Addon folders: WeakAuras, WeakAurasArchive, WeakAurasModelPaths, WeakAurasOptions, WeakAurasStopMotion, WeakAurasTemplates.
