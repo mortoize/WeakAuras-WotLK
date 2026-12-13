@@ -63,7 +63,7 @@ def ci():
  (out/'build-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n','utf-8');(out/'SHA256SUMS.txt').write_text(sha(raw)+'  '+name+'\n','utf-8')
  print(json.dumps(dict(version=c['version'],files=len(files),tests=receipt['cases'],sha256=sha(raw))))
 def publish():
- c=config();tag='v'+c['version'];assert git('describe','--tags','--exact-match','HEAD')==tag
+ c=config();prerelease=bool(re.search(r'(?:rc|beta|alpha|preview)',c['version'],re.I));tag='v'+c['version'];assert git('describe','--tags','--exact-match','HEAD')==tag
  out=ROOT/'dist';m=json.loads((out/'build-manifest.json').read_text('utf-8'));proof=json.loads((out/'test-results.json').read_text('utf-8'))
  assert m['source_commit']==git('rev-parse','HEAD')and not m['source_dirty']and m['version']==c['version']
  assert sha((out/m['asset']).read_bytes())==m['sha256']==proof['candidate_sha256']
@@ -83,12 +83,12 @@ def publish():
   existing={x['name']for x in current['assets']}
   for name in set(names)&existing:assert download(name)==expected[name],'Existing asset differs'
   if not current['isDraft']:
-   assert not current['isPrerelease']and set(names)<=existing;print(json.dumps(current));return
+   assert current['isPrerelease']==prerelease and set(names)<=existing;print(json.dumps(current));return
  else:
-  command(['gh','release','create',tag,'--repo',repo,'--verify-tag','--draft','--title',c['addon']+' '+c['version'],'--notes-file',str(ROOT/'MORTOIZE_RELEASE.md')]);existing=set()
+  command(['gh','release','create',tag,'--repo',repo,'--verify-tag','--draft','--title',c['addon']+' '+c['version'],'--notes-file',str(ROOT/'MORTOIZE_RELEASE.md')]+(['--prerelease']if prerelease else[]));existing=set()
  for name in names:
   if name not in existing:command(['gh','release','upload',tag,str(out/name),'--repo',repo])
  for name in names:assert download(name)==expected[name],'Uploaded asset differs'
- command(['gh','release','edit',tag,'--repo',repo,'--draft=false','--prerelease=false','--latest']);print(json.dumps(view()))
+ command(['gh','release','edit',tag,'--repo',repo,'--draft=false','--prerelease='+str(prerelease).lower(),'--latest=false'if prerelease else'--latest']);print(json.dumps(view()))
 if __name__=='__main__':
  assert sys.argv[1]in ['ci','publish'];ci()if sys.argv[1]=='ci'else publish()
