@@ -35,6 +35,8 @@ def payload(c):
    actual=spelling[dest.casefold()]
    if actual.endswith(('.xml','.toc')):pending.append(actual)
  for name,digest in c.get('frozen_files',{}).items():assert sha(files[name])==digest,(name,'Frozen library differs')
+ from lua_compat import validate_lua
+ validate_lua(files)
  return files
 def tests(c):
  from lupa.lua51 import LuaRuntime

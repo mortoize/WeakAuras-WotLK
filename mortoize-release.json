@@ -2,8 +2,8 @@
   "schema": 1,
   "addon": "WeakAuras-WotLK",
   "repository": "mortoize/WeakAuras-WotLK",
-  "version": "2026.12.13-RC1",
-  "asset": "WeakAuras-WotLK-Mortoize-2026.12.13-RC1.zip",
+  "version": "2026.12.16-Mortoize-RC1",
+  "asset": "WeakAuras-WotLK-2026.12.16-Mortoize-RC1.zip",
   "roots": [
     "WeakAuras",
     "WeakAurasArchive",
@@ -868,14 +868,16 @@
     ".github/scripts/tests/test-progress-values.lua",
     ".github/scripts/tests/test-custom-variable-metadata.lua",
     ".github/scripts/tests/test-runtime-properties.lua",
-    ".github/scripts/tests/test-progress-choice-work.lua"
+    ".github/scripts/tests/test-progress-choice-work.lua",
+    ".github/scripts/tests/test-luajit-aura-filter.lua"
   ],
   "test_cases": {
     ".github/scripts/tests/test-startup.lua": 4,
     ".github/scripts/tests/test-progress-values.lua": 4,
     ".github/scripts/tests/test-custom-variable-metadata.lua": 3,
     ".github/scripts/tests/test-runtime-properties.lua": 10,
-    ".github/scripts/tests/test-progress-choice-work.lua": 2
+    ".github/scripts/tests/test-progress-choice-work.lua": 2,
+    ".github/scripts/tests/test-luajit-aura-filter.lua": 12
   },
   "native_versions": {
     "WeakAuras": "5.22.1",

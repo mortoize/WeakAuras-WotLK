@@ -226,12 +226,41 @@ local function ReferenceMatchData(id, triggernum, unit, filter, index)
   match.auras[id][triggernum] = true
 end
 
+-- Build only per-scan, callback-free lookups. Mutable/custom filters keep
+-- the original path; no persistent aura index or user callback is cached.
+local function ScanFilterLookup(values)
+  if type(values) ~= "table" or getmetatable(values) or #values < 4 then
+    return nil
+  end
+  local lookup = {}
+  local length = #values
+  for key in pairs(values) do
+    if type(key) ~= "number" or key < 1 or key > length or key % 1 ~= 0 then
+      return nil
+    end
+  end
+  for i = 1, length do
+    local value = values[i]
+    local kind = type(value)
+    if (kind ~= "string" and kind ~= "number") or value ~= value then
+      return nil
+    end
+    lookup[value] = true
+  end
+  return lookup
+end
+
 local function ScanMatchData(time, triggerInfo, unit, filter)
   if matchData[unit] and matchData[unit][filter] then
+    local names, spellIds
+    if not getmetatable(triggerInfo) and not triggerInfo.fetchTooltip and not triggerInfo.scanFunc then
+      names = ScanFilterLookup(triggerInfo.auranames)
+      spellIds = ScanFilterLookup(triggerInfo.auraspellids)
+    end
     for index, match in pairs(matchData[unit][filter]) do
       if (not triggerInfo.auranames and not triggerInfo.auraspellids)
-          or (triggerInfo.auranames and tContains(triggerInfo.auranames, match.name))
-          or (triggerInfo.auraspellids and tContains(triggerInfo.auraspellids, match.spellId)) then
+          or (triggerInfo.auranames and (names and names[match.name] or not names and tContains(triggerInfo.auranames, match.name)))
+          or (triggerInfo.auraspellids and (spellIds and spellIds[match.spellId] or not spellIds and tContains(triggerInfo.auraspellids, match.spellId))) then
         if triggerInfo.fetchTooltip then
           matchData[unit][filter][index]:UpdateTooltip(time)
         end

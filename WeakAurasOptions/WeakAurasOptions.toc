@@ -117,4 +117,4 @@ AceGUI-Widgets\AceGUIWidget-WeakAurasInputWithIndentation.lua
 AceGUI-Widgets\AceGUIWidget-WeakAurasMediaSound.lua
 AceGUI-Widgets\WeakAurasStatusbarAtlasWidget.lua
 
-## X-Mortoize-Release: 2026.12.13-RC1
+## X-Mortoize-Release: 2026.12.16-Mortoize-RC1
