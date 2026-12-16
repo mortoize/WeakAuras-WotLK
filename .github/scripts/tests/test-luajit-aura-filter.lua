@@ -12,12 +12,13 @@ local function create(code)
   local run=assert(loadstring(code.."\nreturn ScanMatchData"));setfenv(run,env)
   return run(),data.unit.HELPFUL,changed,matched
 end
-for _,kind in ipairs({"names","ids","both","all","mutate","tooltip","metatable","small","sparse","dictionary","false","unsupported"})do
+for _,kind in ipairs({"names","ids","both","all","mutate","tooltip","metatable","small","sparse","dictionary","false","unsupported","protected"})do
   local outputs={}
   for which,code in ipairs({before,native})do
     local run,rows,changed,matched=create(code)
     local info={id="test",triggernum=1,auranames={"Aura1","Aura3","Aura7","Aura21"},auraspellids={2,4,8,22}}
-    if kind=="sparse"then info.auranames[2]=nil
+    if kind=="protected"then setmetatable(info,{__metatable=false})
+    elseif kind=="sparse"then info.auranames[2]=nil
     elseif kind=="dictionary"then info.auranames.extra="Aura17"
     elseif kind=="false"then info.auranames[2]=false
     elseif kind=="unsupported"then info.auranames[2]={}

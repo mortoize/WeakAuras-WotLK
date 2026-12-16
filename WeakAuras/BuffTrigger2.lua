@@ -229,7 +229,7 @@ end
 -- Build only per-scan, callback-free lookups. Mutable/custom filters keep
 -- the original path; no persistent aura index or user callback is cached.
 local function ScanFilterLookup(values)
-  if type(values) ~= "table" or getmetatable(values) or #values < 4 then
+  if type(values) ~= "table" or getmetatable(values) ~= nil or #values < 4 then
     return nil
   end
   local lookup = {}
@@ -253,7 +253,7 @@ end
 local function ScanMatchData(time, triggerInfo, unit, filter)
   if matchData[unit] and matchData[unit][filter] then
     local names, spellIds
-    if not getmetatable(triggerInfo) and not triggerInfo.fetchTooltip and not triggerInfo.scanFunc then
+    if getmetatable(triggerInfo) == nil and not triggerInfo.fetchTooltip and not triggerInfo.scanFunc then
       names = ScanFilterLookup(triggerInfo.auranames)
       spellIds = ScanFilterLookup(triggerInfo.auraspellids)
     end

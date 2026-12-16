@@ -877,7 +877,7 @@
     ".github/scripts/tests/test-custom-variable-metadata.lua": 3,
     ".github/scripts/tests/test-runtime-properties.lua": 10,
     ".github/scripts/tests/test-progress-choice-work.lua": 2,
-    ".github/scripts/tests/test-luajit-aura-filter.lua": 12
+    ".github/scripts/tests/test-luajit-aura-filter.lua": 13
   },
   "native_versions": {
     "WeakAuras": "5.22.1",

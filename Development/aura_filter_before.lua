@@ -1,3 +1,4 @@
+-- luacheck: globals matchData matchDataChanged ReferenceMatchData
 local function ScanMatchData(time, triggerInfo, unit, filter)
   if matchData[unit] and matchData[unit][filter] then
     for index, match in pairs(matchData[unit][filter]) do
