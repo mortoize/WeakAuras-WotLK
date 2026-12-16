@@ -273,6 +273,9 @@ end
 
 local function ScanMatchData(time, triggerInfo, unit, filter)
   if matchData[unit] and matchData[unit][filter] then
+    if type(triggerInfo) ~= "table" or getmetatable(triggerInfo) ~= nil then
+      return ScanMatchDataSlow(time, triggerInfo, unit, filter)
+    end
     local names, spellIds
     if getmetatable(triggerInfo) == nil and not triggerInfo.fetchTooltip and not triggerInfo.scanFunc then
       names = ScanFilterLookup(triggerInfo.auranames)
