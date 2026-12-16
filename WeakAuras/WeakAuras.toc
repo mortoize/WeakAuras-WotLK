@@ -48,6 +48,7 @@ Conditions.lua
 AnchorToWeakAuras.lua
 
 # Trigger systems
+WrathClassicAPI.lua
 LibSpecializationWrapper.lua
 BuffTrigger2.lua
 GenericTrigger.lua
@@ -94,4 +95,4 @@ SubRegionTypes\LinearProgressTexture.lua
 #Misc
 DiscordList.lua
 
-## X-Mortoize-Release: 2026.12.16-Mortoize-RC1
+## X-Mortoize-Release: 2026.12.16-Mortoize-RC2

@@ -122,6 +122,9 @@ local matchDataMulti = {}
 local matchDataByTrigger = {}
 
 local matchDataChanged = {}
+-- WrathClassicAPI is a capability, not a different client flavor. The optional
+-- backend below keeps the original index scanner intact when unavailable.
+local WrathAuras
 
 local nameplateExists = {}
 
@@ -352,8 +355,19 @@ local function UpdateToolTipDataInMatchData(matchData, time)
   end
   local changed = false
 
-  if matchData.unit and matchData.index and matchData.filter then
-    local tooltip, _, tooltip1, tooltip2, tooltip3, tooltip4 = WeakAuras.GetAuraTooltipInfo(matchData.unit, matchData.index, matchData.filter)
+  if matchData.unit and (matchData.index or matchData.auraInstanceID) and matchData.filter then
+    local tooltip, _, tooltip1, tooltip2, tooltip3, tooltip4
+    if matchData.auraInstanceID then
+      local ok
+      ok, tooltip, _, tooltip1, tooltip2, tooltip3, tooltip4 = pcall(WrathAuras.ReadTooltip,
+        matchData.unit, matchData.auraInstanceID, matchData.filter, matchData.GUID)
+      if not ok then
+        WrathAuras.tooltipRetryAt = time + 1
+        return false
+      end
+    else
+      tooltip, _, tooltip1, tooltip2, tooltip3, tooltip4 = WeakAuras.GetAuraTooltipInfo(matchData.unit, matchData.index, matchData.filter)
+    end
     changed = matchData.tooltip ~= tooltip or matchData.tooltip1 ~= tooltip1
       or matchData.tooltip2 ~= tooltip2 or matchData.tooltip3 ~= tooltip3 or matchData.tooltip4 ~= tooltip4
     matchData.tooltip, matchData.tooltip1, matchData.tooltip2, matchData.tooltip3, matchData.tooltip4 = tooltip, tooltip1, tooltip2, tooltip3, tooltip4
@@ -389,7 +403,9 @@ local function UpdateMatchData(time, matchDataChanged, unit, key, filter, name, 
       time = time,
       lastChanged = time,
       filter = filter,
-      index = key,
+      index = not (WrathAuras and WrathAuras.mode[unit]) and key or nil,
+      auraInstanceID = WrathAuras and WrathAuras.mode[unit] and key or nil,
+      GUID = WrathAuras and WrathAuras.mode[unit] and UnitGUID(unit) or nil,
       UpdateTooltip = UpdateToolTipDataInMatchData,
       auras = {}
     }
@@ -493,7 +509,9 @@ local function UpdateMatchData(time, matchDataChanged, unit, key, filter, name, 
     wipe(data.auras)
   end
 
-  data.index = key
+  data.index = not (WrathAuras and WrathAuras.mode[unit]) and key or nil
+  data.auraInstanceID = WrathAuras and WrathAuras.mode[unit] and key or nil
+  data.GUID = WrathAuras and WrathAuras.mode[unit] and UnitGUID(unit) or nil
   data.time = time
   data.unit = unit
 
@@ -545,7 +563,7 @@ local function FindBestMatchData(time, id, triggernum, triggerInfo, matchedUnits
           unitCount = unitCount + 1
           unitCounted = true
         end
-        if not bestMatch or triggerInfo.compareFunc(bestMatch, auraData) then
+        if not bestMatch or WrathAuras:Prefer(triggerInfo.compareFunc, bestMatch, auraData) then
           bestMatch = auraData
         end
       end
@@ -580,7 +598,7 @@ local function FindBestMatchDataForUnit(time, id, triggernum, triggerInfo, unit)
     if remCheck then
       matchCount = matchCount + 1
       stackCount = stackCount + (auraData.stacks or 0)
-      if not bestMatch or triggerInfo.compareFunc(bestMatch, auraData) then
+      if not bestMatch or WrathAuras:Prefer(triggerInfo.compareFunc, bestMatch, auraData) then
         bestMatch = auraData
       end
     end
@@ -625,6 +643,7 @@ local function UpdateStateWithMatch(time, bestMatch, triggerStates, cloneId, mat
       casterName = bestMatch.casterName,
       spellId = bestMatch.spellId,
       index = bestMatch.index,
+      auraInstanceID = bestMatch.auraInstanceID,
       filter = bestMatch.filter,
       unit = bestMatch.unit,
       unitName = bestMatch.unitName,
@@ -751,6 +770,11 @@ local function UpdateStateWithMatch(time, bestMatch, triggerStates, cloneId, mat
 
     if state.index ~= bestMatch.index then
       state.index = bestMatch.index
+      changed = true
+    end
+
+    if state.auraInstanceID ~= bestMatch.auraInstanceID then
+      state.auraInstanceID = bestMatch.auraInstanceID
       changed = true
     end
 
@@ -952,6 +976,11 @@ local function UpdateStateWithNoMatch(time, triggerStates, triggerInfo, cloneId,
 
     if state.index then
       state.index = nil
+      changed = true
+    end
+
+    if state.auraInstanceID then
+      state.auraInstanceID = nil
       changed = true
     end
 
@@ -1352,6 +1381,9 @@ local function SortMatchDataByUnitIndex(a, b)
   if a.index and b.index and a.index ~= b.index then
     return a.index < b.index
   end
+  if a.auraInstanceID and b.auraInstanceID and a.auraInstanceID ~= b.auraInstanceID then
+    return a.auraInstanceID < b.auraInstanceID
+  end
   return a.expirationTime < b.expirationTime
 end
 
@@ -1461,6 +1493,9 @@ local function UpdateTriggerState(time, id, triggernum)
           cloneId = auraData.unit .. "." .. (auraData.GUID or auraData.unit) .. " " .. auraData.spellId
         else
           cloneId = (auraData.GUID or "unknown") .. " " .. auraData.spellId
+        end
+        if auraData.auraInstanceID then
+          cloneId = cloneId .. ":" .. auraData.auraInstanceID
         end
         if usedCloneIds[cloneId] then
           usedCloneIds[cloneId] = usedCloneIds[cloneId] + 1
@@ -1601,6 +1636,9 @@ recheckTriggerInfo = function(triggerInfo)
 end
 
 local function PrepareMatchData(unit, filter)
+  if WrathAuras and WrathAuras:Prepare(GetTime(), unit, filter) then
+    return
+  end
   if not matchDataUpToDate[unit] or not matchDataUpToDate[unit][filter] then
     local time = GetTime()
     local index = 1
@@ -1684,7 +1722,17 @@ local function ScanUnitWithFilter(matchDataChanged, time, unit, filter,
     if matchDataUpToDate[unit] then
       matchDataUpToDate[unit][filter] = nil
     end
-    CleanUpOutdatedMatchData(1, unit, filter)
+    if WrathAuras and WrathAuras.mode[unit] then
+      CleanUpMatchDataForUnit(unit, filter)
+    else
+      CleanUpOutdatedMatchData(1, unit, filter)
+    end
+    return
+  end
+
+  if WrathAuras and WrathAuras:Scan(time, unit, filter,
+    scanFuncNameGroup, scanFuncSpellIdGroup, scanFuncGeneralGroup,
+    scanFuncName, scanFuncSpellId, scanFuncGeneral) then
     return
   end
 
@@ -1925,7 +1973,400 @@ local function RecheckActiveForUnitType(unitType, unit, unitsToRemoveScan)
   end
 end
 
+
+-- A unit token is only a view of a GUID. Wrath can send a delta to player but
+-- only UNIT_AURA to the same target, so deltas belong to this canonical cache.
+-- Borrowed native lists/payloads are copied, never annotated or retained.
+WrathAuras = {bindings = {}, canonical = {}, mode = {}, dirty = {}}
+do
+  local W = WrathAuras
+  local auraFields = {"name", "icon", "applications", "dispelName", "duration", "expirationTime", "sourceUnit", "isStealable", "spellId"}
+  local emptyList = {}
+  local function finite(v) return type(v) == "number" and v == v and math.abs(v) < math.huge end
+  local function dense(t, limit)
+    if type(t) ~= "table" or #t > limit then error("Invalid aura list") end
+    local count = 0
+    for k in pairs(t) do
+      if type(k) ~= "number" or k % 1 ~= 0 or k < 1 or k > #t then error("Invalid aura list") end
+      count = count + 1
+    end
+    if count ~= #t then error("Invalid aura list") end
+    return t
+  end
+  local function validateAura(a)
+    if type(a) ~= "table" or type(a.name) ~= "string" or not finite(a.auraInstanceID)
+       or a.auraInstanceID <= 0 or a.auraInstanceID % 1 ~= 0 or not finite(a.spellId)
+       or a.spellId <= 0 or a.spellId % 1 ~= 0
+       or not finite(a.applications) or a.applications < 0 or a.applications % 1 ~= 0
+       or not finite(a.duration) or a.duration < 0 or not finite(a.expirationTime) or a.expirationTime < 0
+       or (a.sourceUnit ~= nil and type(a.sourceUnit) ~= "string")
+       or (a.dispelName ~= nil and type(a.dispelName) ~= "string")
+       or (type(a.icon) ~= "string" and type(a.icon) ~= "number")
+       or (type(a.icon) == "number" and not finite(a.icon))
+       or type(a.isStealable) ~= "boolean" then error("Invalid aura data") end
+    return a
+  end
+  local function copyAura(a)
+    validateAura(a)
+    local out = {auraInstanceID = a.auraInstanceID}
+    for _, k in ipairs(auraFields) do out[k] = a[k] end
+    return out
+  end
+  local function same(a, b)
+    if not a or not b then return a == b end
+    for _, k in ipairs(auraFields) do if a[k] ~= b[k] then return false end end
+    return true
+  end
+  function W.ReadIndex(unit, index, filter)
+    -- Multi-target records are owned by CLEU, including unseen GUIDs. Read
+    -- their live augmentation by index rather than reuse a possibly older
+    -- canonical snapshot when CLEU precedes the aura notification.
+    local reader = type(C_UnitAuras) == "table" and C_UnitAuras.GetAuraDataByIndex
+    if type(reader) == "function" then
+      local ok, aura = pcall(reader, unit, index, filter)
+      if ok and aura == nil then return nil end
+      if ok then
+        ok, aura = pcall(validateAura, aura)
+        if ok then
+          return aura.name, nil, aura.icon, aura.applications, aura.dispelName, aura.duration,
+            aura.expirationTime, aura.sourceUnit, aura.isStealable, nil, aura.spellId
+        end
+      end
+    end
+    return UnitAura(unit, index, filter)
+  end
+  function W.ReadTooltip(unit, id, filter, guid)
+    if guid ~= UnitGUID(unit) or not UnitIsVisible(unit) then return "" end
+    local tooltip = WeakAuras.GetHiddenTooltip()
+    if type(tooltip.SetUnitAuraByAuraInstanceID) ~= "function" then error("Missing native aura tooltip") end
+    tooltip:ClearLines()
+    tooltip:SetUnitAuraByAuraInstanceID(unit, id, filter)
+    local line = select(3, tooltip:GetRegions())
+    return Private.ParseTooltipText(line and line:GetObjectType() == "FontString" and line:GetText() or "")
+  end
+  function W:Prefer(compare, previous, candidate)
+    if compare(previous, candidate) then return true end
+    if not previous.auraInstanceID or not candidate.auraInstanceID or previous.unit ~= candidate.unit
+       or previous.filter ~= candidate.filter or compare(candidate, previous) then return false end
+    local binding = self.bindings[previous.unit]
+    if not binding or binding.guid ~= UnitGUID(previous.unit) then return false end
+    local filter = previous.filter
+    binding.orders = binding.orders or {}
+    local order = binding.orders[filter]
+    if not order or order.revision ~= binding.entry.revision then
+      order = {revision = binding.entry.revision}
+      -- Only equal-priority native matches need the old index ordering. This
+      -- preserves caster/stack selection without imposing a legacy scan on
+      -- every native update or confusing instance IDs with array indices.
+      for i = 1, 255 do
+        local name, _, _, count, _, duration, expires, source, _, _, spell = UnitAura(previous.unit, i, filter)
+        if not name then break end
+        for id, row in pairs(binding.entry.filters[filter]) do
+          if not order[id] and row.name == name and row.spellId == spell and row.applications == count
+             and row.duration == duration and row.expirationTime == expires and row.sourceUnit == source then
+            order[id] = i
+            break
+          end
+        end
+      end
+      binding.orders[filter] = order
+    end
+    return order[candidate.auraInstanceID] and order[previous.auraInstanceID]
+       and order[candidate.auraInstanceID] < order[previous.auraInstanceID] or false
+  end
+  function W:Ready()
+    if self.tooltipRetryAt and GetTime() < self.tooltipRetryAt then return false end
+    local available = type(C_UnitAuras) == "table"
+      and type(C_UnitAuras.GetUnitAuras) == "function"
+      and type(C_UnitAuras.GetAuraDataByAuraInstanceID) == "function"
+      and type(C_UnitAuras.IsAuraFilteredOutByInstanceID) == "function"
+      and type(GameTooltip.SetUnitAuraByAuraInstanceID) == "function"
+      and type(UnitIsVisible) == "function"
+    if available and not self.registered and not self.eventRejected and self.frame then
+      self.registered = pcall(self.frame.RegisterEvent, self.frame, "UNIT_AURA_DELTA")
+      self.eventRejected = not self.registered
+    end
+    return available and self.registered
+  end
+  function W:Watched(unit)
+    if next(activeGroupScanFuncs[unit] or {}) then return true end
+    for _, lookup in ipairs({scanFuncName, scanFuncSpellId}) do
+      for _, filterData in pairs(lookup[unit] or {}) do
+        for _, funcs in pairs(filterData) do if next(funcs) then return true end end
+      end
+    end
+    for _, funcs in pairs(scanFuncGeneral[unit] or {}) do if next(funcs) then return true end end
+    return false
+  end
+  function W:Clear(unit)
+    CleanUpMatchDataForUnit(unit, "HELPFUL")
+    CleanUpMatchDataForUnit(unit, "HARMFUL")
+    matchDataUpToDate[unit] = nil
+  end
+  function W:Detach(unit)
+    local binding = self.bindings[unit]
+    if binding then
+      binding.entry.aliases[unit] = nil
+      if not next(binding.entry.aliases) then
+        self.canonical[binding.guid] = nil
+        self.dirty[binding.entry] = nil
+      end
+      self.bindings[unit] = nil
+    end
+    if self.mode[unit] then self:Clear(unit) end
+    self.mode[unit] = nil
+  end
+  function W:Bind(unit)
+    local guid = UnitExistsFixed(unit)
+    local binding = self.bindings[unit]
+    if binding and binding.guid ~= guid then
+      self:Detach(unit)
+      binding = nil
+    end
+    if not guid or not self:Ready() or not UnitIsVisibleFixed(unit) then
+      self:Detach(unit)
+      return nil
+    end
+    if not binding then
+      local entry = self.canonical[guid]
+      if not entry then
+        entry = {guid = guid, aliases = {}, filters = {HELPFUL = {}, HARMFUL = {}}, revision = 0, full = true}
+        self.canonical[guid] = entry
+      end
+      binding = {guid = guid, entry = entry, revisions = {}}
+      self.bindings[unit] = binding
+      entry.aliases[unit] = true
+      self.dirty[entry] = true
+    end
+    return binding
+  end
+  function W:Read(unit, entry)
+    local filters = {HELPFUL = {}, HARMFUL = {}}
+    local ids = {}
+    for filter, map in pairs(filters) do
+      local list = dense(C_UnitAuras.GetUnitAuras(unit, filter), 255)
+      for _, a in ipairs(list) do
+        local row = copyAura(a)
+        local id = row.auraInstanceID
+        if ids[id] then error("Duplicate aura instance") end
+        ids[id] = true
+        map[id] = row
+      end
+    end
+    if UnitExistsFixed(unit) ~= entry.guid or not UnitIsVisibleFixed(unit) then error("Changed aura binding") end
+    entry.filters = filters
+    entry.revision = entry.revision + 1
+    entry.full = nil
+    entry.retryAt = nil
+  end
+  function W:Failure(entry, time)
+    entry.full = true
+    entry.retryAt = time + 1
+    for alias in pairs(entry.aliases) do
+      if self.mode[alias] then self:Clear(alias) end
+      self.mode[alias] = nil
+    end
+  end
+  function W:Ensure(time, unit)
+    local binding = self:Bind(unit)
+    if not binding then return nil end
+    local entry = binding.entry
+    if entry.retryAt and time < entry.retryAt then return nil end
+    if entry.full then
+      local ok = pcall(self.Read, self, unit, entry)
+      if not ok then
+        self:Failure(entry, time)
+        return nil
+      end
+    end
+    if not self.mode[unit] then
+      self:Clear(unit)
+      self.mode[unit] = true
+      binding.revisions = {}
+    end
+    return binding
+  end
+  function W:Remove(unit, filter, key)
+    local data = matchData[unit] and matchData[unit][filter] and matchData[unit][filter][key]
+    if not data then return end
+    for id, triggerData in pairs(data.auras) do
+      for triggernum in pairs(triggerData) do
+        local base = GetSubTable(matchDataByTrigger, id, triggernum, unit)
+        if base then base[key] = nil end
+        matchDataChanged[id] = matchDataChanged[id] or {}
+        matchDataChanged[id][triggernum] = true
+      end
+    end
+    matchData[unit][filter][key] = nil
+  end
+  function W:Project(time, unit, filter, binding, check)
+    local entry = binding.entry
+    local current = matchData[unit] and matchData[unit][filter]
+    if current then
+      for id in pairs(current) do if not entry.filters[filter][id] then self:Remove(unit, filter, id) end end
+    end
+    for id, a in pairs(entry.filters[filter]) do
+      local updated = UpdateMatchData(time, matchDataChanged, unit, id, filter, a.name, a.icon, a.applications,
+        FixDebuffClass(a.dispelName), a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
+        IsBossDebuff(a.sourceUnit), IsCasterPlayer(a.sourceUnit), a.spellId)
+      if updated and check then check(a, id) end
+    end
+    binding.revisions[filter] = entry.revision
+    matchDataUpToDate[unit] = matchDataUpToDate[unit] or {}
+    matchDataUpToDate[unit][filter] = true
+    if UnitExistsFixed(unit) ~= entry.guid or not UnitIsVisibleFixed(unit) then error("Changed aura binding") end
+    if self.tooltipRetryAt and time < self.tooltipRetryAt then error("Failed native aura tooltip") end
+  end
+  function W:Prepare(time, unit, filter)
+    local binding = self:Ensure(time, unit)
+    if not binding then return false end
+    if binding.revisions[filter] ~= binding.entry.revision and not pcall(self.Project, self, time, unit, filter, binding) then
+      self:Failure(binding.entry, time)
+      return false
+    end
+    return true
+  end
+  function W:Scan(time, unit, filter, nameGroup, spellGroup, generalGroup, names, spells, general)
+    local binding = self:Ensure(time, unit)
+    if not binding then return false end
+    if binding.revisions[filter] ~= binding.entry.revision then
+      local ok = pcall(self.Project, self, time, unit, filter, binding, function(a, id)
+        CheckScanFuncs(names and names[a.name], unit, filter, id)
+        CheckScanFuncs(nameGroup and nameGroup[a.name], unit, filter, id)
+        CheckScanFuncs(spells and spells[a.spellId], unit, filter, id)
+        CheckScanFuncs(spellGroup and spellGroup[a.spellId], unit, filter, id)
+        CheckScanFuncs(general, unit, filter, id)
+        CheckScanFuncs(generalGroup, unit, filter, id)
+      end)
+      if not ok then
+        self:Failure(binding.entry, time)
+        return false
+      end
+    end
+    return true
+  end
+  function W:Legacy(unit)
+    if not self:Watched(unit) then return false end
+    local binding = self:Bind(unit)
+    if not binding then return false end
+    -- Even after a same-frame delta this can be a new legacy-only change.
+    -- Coalesce every legacy notice, but never discard it based on event order.
+    binding.entry.full = true
+    self.dirty[binding.entry] = true
+    return true
+  end
+  function W:Apply(unit, entry, info)
+    if type(info) ~= "table" or (info.isFullUpdate ~= nil and type(info.isFullUpdate) ~= "boolean") then error("Invalid aura delta") end
+    if info.isFullUpdate then
+      entry.full = true
+      return
+    end
+    local changes = {HELPFUL = {}, HARMFUL = {}}
+    local function list(key)
+      if info[key] == nil then return emptyList end
+      return dense(info[key], 510)
+    end
+    local function stage(id, row)
+      local included = 0
+      for filter in pairs(changes) do
+        local excluded = C_UnitAuras.IsAuraFilteredOutByInstanceID(unit, id, filter)
+        if type(excluded) ~= "boolean" then error("Invalid aura filter") end
+        if not excluded then included = included + 1 end
+        changes[filter][id] = row and not excluded and row or false
+      end
+      if included > 1 then error("Ambiguous aura filter") end
+    end
+    for _, a in ipairs(list("addedAuras")) do
+      local row = copyAura(a)
+      stage(row.auraInstanceID, row)
+    end
+    for _, id in ipairs(list("updatedAuraInstanceIDs")) do
+      if not finite(id) or id <= 0 or id % 1 ~= 0 then error("Invalid aura instance") end
+      local a = C_UnitAuras.GetAuraDataByAuraInstanceID(unit, id)
+      local row
+      if a ~= nil then row = copyAura(a) end
+      if row and row.auraInstanceID ~= id then error("Invalid aura identity") end
+      stage(id, row)
+    end
+    for _, id in ipairs(list("removedAuraInstanceIDs")) do
+      if not finite(id) or id <= 0 or id % 1 ~= 0 then error("Invalid aura instance") end
+      changes.HELPFUL[id] = false
+      changes.HARMFUL[id] = false
+    end
+    if UnitExistsFixed(unit) ~= entry.guid then error("Changed aura binding") end
+    local changed = false
+    for filter, map in pairs(changes) do
+      for id, row in pairs(map) do
+        row = row or nil
+        if not same(entry.filters[filter][id], row) then
+          entry.filters[filter][id] = row
+          changed = true
+        end
+      end
+    end
+    if changed or next(changes.HELPFUL) or next(changes.HARMFUL) then entry.revision = entry.revision + 1 end
+  end
+  function W:Delta(time, unit, info)
+    if not self:Watched(unit) then return false end
+    local binding = self:Bind(unit)
+    if not binding then return false end
+    local entry = binding.entry
+    if entry.revision == 0 then entry.full = true
+    else
+      local ok = pcall(self.Apply, self, unit, entry, info)
+      if not ok then self:Failure(entry, time) end
+    end
+    self.dirty[entry] = true
+    return true
+  end
+  function W:Flush(time)
+    if next(self.bindings) and not self:Ready() then
+      for unit in pairs(self.bindings) do
+        self:Detach(unit)
+        ScanUnit(time, unit)
+      end
+    end
+    -- Binding changes are processed before any alias projection, including a
+    -- retarget between the incoming delta and this original WA state tick.
+    -- Idle frames do not poll every unit/GUID. Bindings are checked only for
+    -- dirty work, and newly rebound GUIDs join this same-frame work queue.
+    while next(self.dirty) do
+      local entry = next(self.dirty)
+      self.dirty[entry] = nil
+      for alias in pairs(entry.aliases) do
+        if not self:Bind(alias) then ScanUnit(time, alias) end
+      end
+      self.dirty[entry] = nil
+      local unit
+      for alias in pairs(entry.aliases) do
+        if UnitExistsFixed(alias) == entry.guid and UnitIsVisibleFixed(alias) then
+          unit = alias
+          break
+        end
+      end
+      if unit then
+        if not entry.retryAt or time >= entry.retryAt then
+          if entry.full and not pcall(self.Read, self, unit, entry) then self:Failure(entry, time) end
+        end
+        for alias in pairs(entry.aliases) do ScanUnit(time, alias) end
+      end
+    end
+  end
+  function W:Reset()
+    for unit in pairs(self.bindings) do self:Detach(unit) end
+    wipe(self.canonical)
+    wipe(self.dirty)
+  end
+  function W:Prune()
+    for unit in pairs(self.bindings) do
+      if not self:Watched(unit) then self:Detach(unit) end
+    end
+  end
+end
+
 local Buff2Frame = CreateFrame("Frame")
+WrathAuras.frame = Buff2Frame
+WrathAuras:Ready()
 Private.frames["WeakAuras Buff2 Frame"] = Buff2Frame
 
 
@@ -1938,6 +2379,7 @@ local function EventHandler(frame, event, arg1, arg2, ...)
   local time = GetTime()
   local targetUnit = Private.player_target_events[event]
   if targetUnit then
+    WrathAuras:Detach(targetUnit)
     ScanGroupUnit(time, matchDataChanged, nil, targetUnit)
     if not UnitExistsFixed(targetUnit) then
       tinsert(unitsToRemove, targetUnit)
@@ -1996,8 +2438,12 @@ local function EventHandler(frame, event, arg1, arg2, ...)
       ScanGroupUnit(time, matchDataChanged, nil, "vehicle")
     end
   elseif event == "UNIT_AURA" and arg1 then
-    ScanUnit(time, arg1)
+    if not WrathAuras:Legacy(arg1) then ScanUnit(time, arg1) end
+  elseif event == "UNIT_AURA_DELTA" and arg1 then
+    if not WrathAuras:Delta(time, arg1, arg2) and WrathAuras:Watched(arg1) then ScanUnit(time, arg1) end
   elseif event == "PLAYER_ENTERING_WORLD" then
+    WrathAuras:Reset()
+    WrathAuras.eventRejected = nil
     for unit in pairs(matchData) do
       ScanUnit(time, unit)
       if not UnitExistsFixed(unit) then
@@ -2023,6 +2469,7 @@ local function EventHandler(frame, event, arg1, arg2, ...)
   DeactivateScanFuncs(deactivatedTriggerInfos)
 
   for i, unit in ipairs(unitsToRemove) do
+    WrathAuras:Detach(unit)
     CleanUpMatchDataForUnit(unit, "HELPFUL")
     CleanUpMatchDataForUnit(unit, "HARMFUL")
     matchDataUpToDate[unit] = nil
@@ -2071,6 +2518,7 @@ Buff2Frame:SetScript("OnUpdate", function(self, elapsed)
     return
   end
   Private.StartProfileSystem("bufftrigger2 - OnUpdate")
+  WrathAuras:Flush(GetTime())
   if next(matchDataChanged) then
     local time = GetTime()
     UpdateStates(matchDataChanged, time)
@@ -2144,6 +2592,7 @@ local function UnloadGeneral(scanFuncGeneral, id)
 end
 
 function BuffTrigger.UnloadAll()
+  WrathAuras:Reset()
   UnloadAura(scanFuncName, nil)
   UnloadAura(scanFuncSpellId, nil)
   UnloadGeneral(scanFuncGeneral, nil)
@@ -2312,6 +2761,8 @@ function BuffTrigger.UnloadDisplays(toUnload)
       end
     end
   end
+
+  WrathAuras:Prune()
 
 end
 
@@ -2832,6 +3283,21 @@ end
 
 --- @return boolean
 function BuffTrigger.SetToolTip(trigger, state)
+  if state.unit and state.auraInstanceID then
+    if state.GUID ~= UnitGUID(state.unit) or not UnitIsVisible(state.unit)
+       or type(GameTooltip.SetUnitAuraByAuraInstanceID) ~= "function" then
+      return false
+    end
+    local ok = pcall(GameTooltip.SetUnitAuraByAuraInstanceID, GameTooltip, state.unit, state.auraInstanceID, state.filter)
+    if not ok then
+      local binding = WrathAuras.bindings[state.unit]
+      if binding then
+        WrathAuras:Failure(binding.entry, GetTime())
+        WrathAuras.dirty[binding.entry] = true
+      end
+    end
+    return ok
+  end
   if not state.unit or not state.index then
     return false
   end
@@ -3608,7 +4074,7 @@ end
 local function AugmentMatchDataMulti(matchData, unit, filter, sourceGUID, nameKey, spellKey)
   local index = 1
   while true do
-    local name, rank, icon, stacks, debuffClass, duration, expirationTime, unitCaster, isStealable, _, spellId = UnitAura(unit, index, filter)
+    local name, rank, icon, stacks, debuffClass, duration, expirationTime, unitCaster, isStealable, _, spellId = WrathAuras.ReadIndex(unit, index, filter)
     if not name then
       return false
     end
@@ -3693,7 +4159,7 @@ end
 local function CheckAurasMulti(base, unit, filter)
   local index = 1
   while true do
-    local name, rank, icon, stacks, debuffClass, duration, expirationTime, unitCaster, isStealable, _, spellId = UnitAura(unit, index, filter)
+    local name, rank, icon, stacks, debuffClass, duration, expirationTime, unitCaster, isStealable, _, spellId = WrathAuras.ReadIndex(unit, index, filter)
     if not name then
       return false
     end
@@ -3758,7 +4224,11 @@ function BuffTrigger.HandleMultiEvent(frame, event, ...)
   local system = "bufftrigger2 - multi - " .. event
   Private.StartProfileSystem(system)
   if event == "COMBAT_LOG_EVENT_UNFILTERED" then
-    CombatLog(...)
+    if Private.GetCombatLogEventInfo then
+      CombatLog(Private.GetCombatLogEventInfo(...))
+    else
+      CombatLog(...)
+    end
   elseif event == "UNIT_TARGET" then
     TrackUid(...)
   elseif Private.player_target_events[event] then

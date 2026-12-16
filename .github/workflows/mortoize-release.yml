@@ -1,7 +1,7 @@
-name: Mortoize stable installer
+name: Mortoize verified installer
 on:
   push:
-    branches: [master]
+    branches: [master, 'feature/**', 'fix/**']
     tags: ['v2026.*']
   workflow_dispatch:
 permissions:

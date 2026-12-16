@@ -11,6 +11,7 @@ exclude_files = {
 	".luacheckrc",
 	".luarocks",
 	".agents-cache",
+	"Development/fixtures/", -- Synthetic client globals; exercised by required two-engine runtime suites.
 }
 ignore = {
 	"11./SLASH_.*", -- Setting an undefined (Slash handler) global variable
@@ -422,6 +423,7 @@ globals = {
 	"C_ClassTrial.GetClassTrialLogoutTimeSeconds",
 	"C_ClassTrial.IsClassTrialCharacter",
 	"C_CombatLog",
+	"C_SwingTimer",
 	"C_Commentator",
 	"C_Commentator.AddPlayerOverrideName",
 	"C_Commentator.ClearCameraTarget",

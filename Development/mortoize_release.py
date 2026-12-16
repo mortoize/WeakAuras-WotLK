@@ -54,15 +54,29 @@ def tests(c,root=None):
  finally:os.chdir(previous)
  assert result and sum(x['cases']for x in result)>0
  return result
+
+def python_tests(c,root=None):
+ testroot=Path(root or ROOT).resolve();result=[]
+ for name in c.get('python_tests',[]):
+  env=dict(os.environ,WA_TEST_ROOT=str(testroot),PYTHONUTF8='1')
+  run=subprocess.run([sys.executable,'-X','utf8','-B',str(ROOT/name),'--root',str(testroot)],
+                     cwd=ROOT,env=env,capture_output=True,text=True,encoding='utf-8')
+  output=run.stdout+run.stderr
+  match=re.search(r'Ran (\d+) tests? in ',output)
+  assert run.returncode==0 and match and int(match[1])>0 and re.search(r'^OK$',output,re.M),(name,output)
+  result.append(dict(file=name,status='passed',cases=int(match[1]),output=output))
+ return result
 def ci():
- c=config();files=payload(c);results=tests(c);data=BytesIO()
+ c=config();files=payload(c);results=tests(c);python_results=python_tests(c);data=BytesIO()
  with zipfile.ZipFile(data,'w')as archive:
   for name,raw in sorted(files.items()):
    info=zipfile.ZipInfo(name,(2026,1,1,0,0,0));info.create_system=3;info.external_attr=0o644<<16;archive.writestr(info,raw,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
  raw=data.getvalue()
  import shutil
- with tempfile.TemporaryDirectory(prefix='wa-installer-')as tmp:
+ checkdir=ROOT/'dist'/'.checks';checkdir.mkdir(parents=True,exist_ok=True)
+ with tempfile.TemporaryDirectory(prefix='wa-installer-',dir=checkdir)as tmp:
   testroot=Path(tmp)
+  assert testroot.resolve().is_relative_to(checkdir.resolve())
   with zipfile.ZipFile(BytesIO(raw))as z:
    assert z.testzip()is None and set(z.namelist())==set(files)
    z.extractall(testroot)
@@ -70,10 +84,13 @@ def ci():
   (testroot/'Development').mkdir()
   shutil.copyfile(ROOT/'Development/aura_filter_before.lua',testroot/'Development/aura_filter_before.lua')
   installer_results=tests(c,testroot)
+  installer_python_results=python_tests(c,testroot)
  out=ROOT/'dist';out.mkdir(exist_ok=True);name=c['asset'];path=out/name
  if path.exists():assert path.read_bytes()==raw,'Immutable installer differs'
  else:path.write_bytes(raw)
  receipt=dict(schema=1,status='passed',tests=results,installer_tests=installer_results,
+              python_tests=python_results,installer_python_tests=installer_python_results,
+              python_cases=sum(x['cases']for x in python_results),installer_python_cases=sum(x['cases']for x in installer_python_results),
               installer_cases=sum(x['cases']for x in installer_results),cases=sum(x['cases']for x in results),failures=0,errors=0,skipped=0,candidate_sha256=sha(raw),native_client_tested=False)
  (out/'test-results.json').write_text(json.dumps(receipt,indent=2)+'\n','utf-8')
  manifest=dict(addon=c['addon'],repository=c['repository'],version=c['version'],source_commit=git('rev-parse','HEAD'),source_dirty=bool(git('status','--porcelain','--untracked-files=no')),asset=name,sha256=sha(raw),roots=c['roots'],files={n:sha(v)for n,v in sorted(files.items())},tests_sha256=sha((out/'test-results.json').read_bytes()),native_client_tested=False,upstream_native_versions=c['native_versions'],frozen_files=c.get('frozen_files',{}),build_stamp=c.get('build_stamp'))
@@ -86,6 +103,7 @@ def publish():
  assert sha((out/m['asset']).read_bytes())==m['sha256']==proof['candidate_sha256']
  assert sha((out/'test-results.json').read_bytes())==m['tests_sha256']and proof['status']=='passed'and proof['cases']==2*sum(c['test_cases'].values())and proof['installer_cases']==proof['cases']
  assert all(proof[k]==0 for k in ['failures','errors','skipped'])
+ assert proof['python_cases']==proof['installer_python_cases']and proof['python_cases']>0
  names=[m['asset'],'SHA256SUMS.txt','build-manifest.json','test-results.json'];expected={name:(out/name).read_bytes()for name in names};repo=c['repository']
  def view():
   r=subprocess.run(['gh','release','view',tag,'--repo',repo,'--json','isDraft,isPrerelease,assets,url'],capture_output=True,text=True)

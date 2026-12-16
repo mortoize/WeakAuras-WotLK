@@ -1,13 +1,7 @@
-# WeakAuras-WotLK 2026.12.13-RC1
+WeakAuras-WotLK 2026.12.16-Mortoize-RC2
 
-Mortoize RC maintenance release for original WoW 3.3.5a/build 12340/Interface 30300/Lua 5.1.
+WrathClassicAPI mellett ellenőrzött natív aura/delta backend, GUID/alias kötés és native tooltip; API nélkül az eredeti legacy scan működik. Közös CLEU-belépő és teljes argumentumszámot megőrző eseményqueue. Védett target range/irány helper a saját aurákhoz. Timer rename/delete/function-container callback javítás; a privát frame scheduler dokumentált kompatibilitási kivételként megmarad.
 
-Includes the later own-default-branch fixes in Prototypes.lua, WeakAuras.lua and ImportExport.lua, preserving reviewed startup/progress/custom-metadata/runtime-property behavior.
+Az egy hiányzó upstream72591b1 Model X/Y/Z javítás beolvasztva, saját módosítások és beágyazott könyvtárak megőrizve. Upstream PR/írás nincs.
 
-Embeds all six files of mortoize/LibGetFrame wotlk-3.3.5a commit 5bb7bed5a629a7a1172c2f0b7ae48c2692a18597, package version 76-wotlk.2-RC1. Includes bounded sibling traversal and failed-scan recovery fixes. Genuine LibStub minor 76, original public API, callbacks and licenses are preserved. No modern upstream update, artificial minor increase or withdrawn scanner rewrite.
-
-The 23 WeakAuras regressions pass against source and the actual extracted installer. All six maintained LibGetFrame regressions pass against the actual installer; its six embedded hashes match our standalone fork. Native raid/combat/render acceptance remains pending; this is an RC.
-
-Upstream native addon versions and saved-data ownership are preserved. X-Mortoize-Release identifies the fork package. Install all listed addon folders with WoW closed and preserve WTF/SavedVariables. Publication does not install or launch the game. No upstream PR is created.
-
-Addon folders: WeakAuras, WeakAurasArchive, WeakAurasModelPaths, WeakAurasOptions, WeakAurasStopMotion, WeakAurasTemplates.
+Kétmotoros source és tényleges ZIP consumer-/review tesztek szükségesek. Natív játékbeli tooltip/render/raid/combat/terhelési elfogadás külön kapu, FPS-gyorsulást ez a jelölt nem állít. Saját feature jelölt, a kiadás és telepítés külön művelet.
