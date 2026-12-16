@@ -38,16 +38,19 @@ def payload(c):
  from lua_compat import validate_lua
  validate_lua(files)
  return files
-def tests(c):
- from lupa.lua51 import LuaRuntime
- result=[];previous=Path.cwd();os.chdir(ROOT)
+def tests(c,root=None):
+ import importlib
+ testroot=Path(root or ROOT)
+ result=[];previous=Path.cwd();os.chdir(testroot)
  try:
-  for name in c['tests']:
-   output=[];v=LuaRuntime(encoding=None,unpack_returned_tuples=True)
-   v.globals()[b'capture_print']=lambda *args:output.append(' '.join(x.decode('utf-8','replace')if isinstance(x,bytes)else str(x)for x in args))
-   v.execute(b'function print(...)capture_print(...)end');v.globals()[b'arg']=v.table();v.execute((ROOT/name).read_bytes(),name=('@'+name).encode())
-   count=sum(x.startswith('PASS ')for x in output);assert count==c['test_cases'][name]and not any(x.startswith('FAIL ')for x in output),(name,output)
-   result.append(dict(file=name,status='passed',cases=count,output=output))
+  for engine in ('lua51','luajit21'):
+   LuaRuntime=importlib.import_module('lupa.'+engine).LuaRuntime
+   for name in c['tests']:
+    output=[];v=LuaRuntime(encoding=None,unpack_returned_tuples=True)
+    v.globals()[b'capture_print']=lambda *args:output.append(' '.join(x.decode('utf-8','replace')if isinstance(x,bytes)else str(x)for x in args))
+    v.execute(b'function print(...)capture_print(...)end');v.globals()[b'arg']=v.table();v.execute((testroot/name).read_bytes(),name=('@'+name).encode())
+    count=sum(x.startswith('PASS ')for x in output);assert count==c['test_cases'][name]and not any(x.startswith('FAIL ')for x in output),(engine,name,output)
+    result.append(dict(engine=engine,file=name,status='passed',cases=count,output=output))
  finally:os.chdir(previous)
  assert result and sum(x['cases']for x in result)>0
  return result
@@ -56,10 +59,22 @@ def ci():
  with zipfile.ZipFile(data,'w')as archive:
   for name,raw in sorted(files.items()):
    info=zipfile.ZipInfo(name,(2026,1,1,0,0,0));info.create_system=3;info.external_attr=0o644<<16;archive.writestr(info,raw,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
- raw=data.getvalue();out=ROOT/'dist';out.mkdir(exist_ok=True);name=c['asset'];path=out/name
+ raw=data.getvalue()
+ import shutil
+ with tempfile.TemporaryDirectory(prefix='wa-installer-')as tmp:
+  testroot=Path(tmp)
+  with zipfile.ZipFile(BytesIO(raw))as z:
+   assert z.testzip()is None and set(z.namelist())==set(files)
+   z.extractall(testroot)
+  shutil.copytree(ROOT/'.github/scripts/tests',testroot/'.github/scripts/tests')
+  (testroot/'Development').mkdir()
+  shutil.copyfile(ROOT/'Development/aura_filter_before.lua',testroot/'Development/aura_filter_before.lua')
+  installer_results=tests(c,testroot)
+ out=ROOT/'dist';out.mkdir(exist_ok=True);name=c['asset'];path=out/name
  if path.exists():assert path.read_bytes()==raw,'Immutable installer differs'
  else:path.write_bytes(raw)
- receipt=dict(schema=1,status='passed',tests=results,cases=sum(x['cases']for x in results),failures=0,errors=0,skipped=0,candidate_sha256=sha(raw),native_client_tested=False)
+ receipt=dict(schema=1,status='passed',tests=results,installer_tests=installer_results,
+              installer_cases=sum(x['cases']for x in installer_results),cases=sum(x['cases']for x in results),failures=0,errors=0,skipped=0,candidate_sha256=sha(raw),native_client_tested=False)
  (out/'test-results.json').write_text(json.dumps(receipt,indent=2)+'\n','utf-8')
  manifest=dict(addon=c['addon'],repository=c['repository'],version=c['version'],source_commit=git('rev-parse','HEAD'),source_dirty=bool(git('status','--porcelain','--untracked-files=no')),asset=name,sha256=sha(raw),roots=c['roots'],files={n:sha(v)for n,v in sorted(files.items())},tests_sha256=sha((out/'test-results.json').read_bytes()),native_client_tested=False,upstream_native_versions=c['native_versions'],frozen_files=c.get('frozen_files',{}),build_stamp=c.get('build_stamp'))
  (out/'build-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n','utf-8');(out/'SHA256SUMS.txt').write_text(sha(raw)+'  '+name+'\n','utf-8')
@@ -69,7 +84,7 @@ def publish():
  out=ROOT/'dist';m=json.loads((out/'build-manifest.json').read_text('utf-8'));proof=json.loads((out/'test-results.json').read_text('utf-8'))
  assert m['source_commit']==git('rev-parse','HEAD')and not m['source_dirty']and m['version']==c['version']
  assert sha((out/m['asset']).read_bytes())==m['sha256']==proof['candidate_sha256']
- assert sha((out/'test-results.json').read_bytes())==m['tests_sha256']and proof['status']=='passed'and proof['cases']==sum(c['test_cases'].values())
+ assert sha((out/'test-results.json').read_bytes())==m['tests_sha256']and proof['status']=='passed'and proof['cases']==2*sum(c['test_cases'].values())and proof['installer_cases']==proof['cases']
  assert all(proof[k]==0 for k in ['failures','errors','skipped'])
  names=[m['asset'],'SHA256SUMS.txt','build-manifest.json','test-results.json'];expected={name:(out/name).read_bytes()for name in names};repo=c['repository']
  def view():
