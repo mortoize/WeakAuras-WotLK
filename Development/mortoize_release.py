@@ -59,7 +59,7 @@ def python_tests(c,root=None):
  testroot=Path(root or ROOT).resolve();result=[]
  for name in c.get('python_tests',[]):
   env=dict(os.environ,WA_TEST_ROOT=str(testroot),PYTHONUTF8='1')
-  run=subprocess.run([sys.executable,'-X','utf8','-B',str(ROOT/name),'--root',str(testroot)],
+  run=subprocess.run([sys.executable,'-X','utf8','-B',str(ROOT/name)],
                      cwd=ROOT,env=env,capture_output=True,text=True,encoding='utf-8')
   output=run.stdout+run.stderr
   match=re.search(r'Ran (\d+) tests? in ',output)
