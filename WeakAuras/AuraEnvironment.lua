@@ -6,6 +6,24 @@ local Private = select(2, ...)
 
 ---@class WeakAuras
 local WeakAuras = WeakAuras
+
+-- Protected native reads for custom auras; their sandbox does not expose pcall.
+-- Absence/invalid data stays unknown so each aura retains its legacy fallback.
+function WeakAuras.GetWrathTargetRange(swingType)
+  return Private.GetWrathTargetRange(swingType)
+end
+
+function WeakAuras.GetWrathTargetDirection()
+  return Private.GetWrathTargetDirection()
+end
+
+function WeakAuras.GetWrathUnitDistance(unit)
+  return Private.GetWrathUnitDistance(unit)
+end
+
+function WeakAuras.GetWrathDisplayDistance(unit)
+  return Private.GetWrathDisplayDistance(unit)
+end
 local L = WeakAuras.L
 
 local LibSerialize = LibStub("LibSerialize")

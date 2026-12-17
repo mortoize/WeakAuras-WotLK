@@ -26,6 +26,7 @@ local RunNextFrame
 -- C_Timer
 do
   local containerStates = setmetatable({}, { __mode = "k" })
+  local containerCallbacks = setmetatable({}, { __mode = "k" })
   local ContainerMethods = {}
   local ContainerMetatable
 
@@ -33,10 +34,16 @@ do
     return containerStates[container]
   end
 
-  local function CreateContainerView(state)
+  local function CreateContainerView(state, callbackData)
     local container = setmetatable({}, ContainerMetatable)
     containerStates[container] = state
+    containerCallbacks[container] = callbackData
     return container
+  end
+
+  local function GetCallback(state, container)
+    local data = containerCallbacks[container]
+    return data and data.callback or state.callback
   end
 
   ContainerMetatable = {
@@ -84,16 +91,36 @@ do
   function ContainerMethods:Invoke(...)
     local state = GetContainerState(self)
     if not state.cancelled then
-      state.callback(...)
+      GetCallback(state, self)(...)
     end
+  end
+
+  -- Keep container identity/fields/cancellation shared, but scope this scheduled
+  -- invocation to its owning aura. Never replace the shared container callback.
+  function Private.WrapTimerCallback(callback, wrap, onSchedule, onRelease)
+    local state = GetContainerState(callback)
+    if not state then
+      if type(callback) ~= "function" then return callback end
+      state = { callback = callback, cancelled = false, fields = {} }
+    end
+    return CreateContainerView(state, {
+      callback = wrap(GetCallback(state, callback)),
+      onSchedule = onSchedule,
+      onRelease = onRelease,
+    })
   end
 
   C_Timer = {}
   local waitTable = {}
 
   local function ReleaseTicker(ticker)
+    if ticker.onRelease then
+      ticker.onRelease()
+    end
     ticker.state = nil
     ticker.callbackView = nil
+    ticker.callback = nil
+    ticker.onRelease = nil
   end
 
   local total = 0
@@ -106,7 +133,7 @@ do
       local ticker = waitTable[i]
       local elapsed = floor((now - ticker.lastUpdate) * 1000 + 0.5) % 2^32
 
-      if ticker.state.cancelled then
+      if ticker.cancelled or ticker.state.cancelled then
         ReleaseTicker(table.remove(waitTable, i))
         total = total - 1
       elseif ticker.delay > elapsed then
@@ -117,12 +144,12 @@ do
         if ticker.iterations ~= 1 then
           ticker.lastUpdate = GetTime()
         end
-        local ok, err = pcall(ticker.state.callback, ticker.callbackView)
+        local ok, err = pcall(ticker.callback, ticker.callbackView)
         if not ok then
           pcall(geterrorhandler(), err)
         end
 
-        if ticker.state.cancelled then
+        if ticker.cancelled or ticker.state.cancelled then
           ReleaseTicker(table.remove(waitTable, i))
           total = total - 1
         elseif ticker.iterations == -1 then
@@ -149,6 +176,11 @@ do
   waitFrame:Hide()
   waitFrame:SetScript("OnUpdate", WaitFunc)
 
+  -- This queue deliberately retains its frame scheduler even with native timers.
+  -- It primes an idle queue on the first frame and rounds each sampled GetTime
+  -- delta to milliseconds. Native deadline ordering/phase is not equivalent;
+  -- adding a native pump plus an OnUpdate watchdog would duplicate this work.
+
   local function AddDelayedCall(ticker)
     local delay = floor(ticker.delay * 1000)
     if delay * 0.001 < ticker.delay then
@@ -157,6 +189,17 @@ do
     ticker.delay = delay
     ticker.duration = delay
     ticker.lastUpdate = GetTime()
+    local data = ticker.callbackData
+    if data and data.onSchedule then
+      local function cancelSchedule()
+        ticker.cancelled = true
+      end
+      ticker.onRelease = function()
+        if data.onRelease then data.onRelease(cancelSchedule) end
+      end
+      data.onSchedule(cancelSchedule)
+    end
+    ticker.callbackData = nil
     table.insert(waitTable, ticker)
     waitFrame:Show()
   end
@@ -185,7 +228,9 @@ do
     }
     AddDelayedCall({
       state = state,
-      callbackView = CreateContainerView(state),
+      callback = GetCallback(state, callback),
+      callbackView = CreateContainerView(state, containerCallbacks[callback]),
+      callbackData = containerCallbacks[callback],
       iterations = 1,
       delay = math.max(0.01, duration),
     })
@@ -199,13 +244,15 @@ do
     }
     local ticker = {
       state = state,
-      callbackView = CreateContainerView(state),
+      callback = GetCallback(state, callback),
+      callbackView = CreateContainerView(state, containerCallbacks[callback]),
+      callbackData = containerCallbacks[callback],
       iterations = iterations or -1,
       delay = math.max(0.01, duration),
     }
 
     AddDelayedCall(ticker)
-    return CreateContainerView(state)
+    return CreateContainerView(state, containerCallbacks[callback])
   end
 
   function C_Timer.NewTicker(duration, callback, iterations)

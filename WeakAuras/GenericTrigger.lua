@@ -890,7 +890,7 @@ scannerFrame:SetScript("OnUpdate", function(self)
   local todo = self.queue
   self.queue = {}
   for _, event in ipairs(todo) do
-    event.func(unpack(event.args))
+    event.func(unpack(event.args, 1, event.n))
   end
   -- there's a chance that a joker dispatched an event in in trigger code,
   -- so the queue might already be populated
@@ -901,7 +901,7 @@ scannerFrame:SetScript("OnUpdate", function(self)
 end)
 
 function scannerFrame:Queue(func, ...)
-  tinsert(self.queue, {func = func, args = {...}})
+  tinsert(self.queue, {func = func, args = {...}, n = select("#", ...)})
   self:Show()
 end
 
@@ -1249,7 +1249,8 @@ function GenericTrigger.ScanWithFakeEvent(id, fake)
   Private.ActivateAuraEnvironment(nil);
 end
 
-function HandleEvent(frame, event, arg1, arg2, ...)
+function HandleEvent(frame, event, ...)
+  local arg1 = ...
   Private.StartProfileSystem("generictrigger " .. event);
   if event == "NAME_PLATE_UNIT_ADDED" then
     nameplateExists[arg1] = true
@@ -1258,7 +1259,11 @@ function HandleEvent(frame, event, arg1, arg2, ...)
   end
 
   if not(WeakAuras.IsPaused()) then
-    Private.ScanEvents(event, arg1, arg2, ...);
+    if event == "COMBAT_LOG_EVENT_UNFILTERED" then
+      Private.ScanEvents(event, Private.GetCombatLogEventInfo(...));
+    else
+      Private.ScanEvents(event, ...);
+    end
   end
   if (event == "PLAYER_ENTERING_WORLD") then
     timer:ScheduleTimer(function()
@@ -2406,7 +2411,7 @@ do
       swingTimerFrame:SetScript("OnEvent",
         function(_, event, ...)
           if event == "COMBAT_LOG_EVENT_UNFILTERED" then
-            swingTimerCLEUCheck(...)
+            swingTimerCLEUCheck(Private.GetCombatLogEventInfo(...))
           else
             swingTimerCheck(event, ...)
           end
@@ -4295,10 +4300,7 @@ do
   unitEventProviders.UNIT_HEAL_ABSORB_AMOUNT_CHANGED = function()
     if not watchingHealAbsorbs then
       watchingHealAbsorbs = true
-      Absorbs.Core.Frame:HookScript("OnEvent", function(_, event, _, subevent, _, _, _, destGUID, _, _, ...)
-        if event ~= "COMBAT_LOG_EVENT_UNFILTERED" then
-          return
-        end
+      local function scanHealAbsorbCombatLog(_, subevent, _, _, _, destGUID, _, _, ...)
         if subevent == "SPELL_AURA_APPLIED" or subevent == "SPELL_AURA_REFRESH" or subevent == "SPELL_AURA_REMOVED" then
           ScanHealthPrediction("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", destGUID)
         elseif subevent == "SPELL_HEAL" or subevent == "SPELL_PERIODIC_HEAL" then
@@ -4306,6 +4308,11 @@ do
           if absorbed and absorbed > 0 then
             ScanHealthPrediction("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", destGUID)
           end
+        end
+      end
+      Absorbs.Core.Frame:HookScript("OnEvent", function(_, event, ...)
+        if event == "COMBAT_LOG_EVENT_UNFILTERED" then
+          scanHealAbsorbCombatLog(Private.GetCombatLogEventInfo(...))
         end
       end)
     end
