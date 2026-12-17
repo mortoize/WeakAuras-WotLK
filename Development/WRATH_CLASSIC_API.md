@@ -38,14 +38,24 @@ minimum schemas; unknown/incomplete native-only data cannot fabricate a hit.
 Public queued events never re-read the native getter. Their queue stores the
 argument count so internal and trailing nil values survive scheduling.
 
-WeakAuras.GetWrathTargetRange returns boolean/nil plus a bounded status reason.
+WeakAuras.GetWrathTargetRange(swingType) returns boolean/nil plus a bounded status reason.
+The optional selector accepts MainHand (the unchanged default), OffHand or Ranged,
+or the corresponding validated Enum.PlayerSwingType numeric value. Ranged
+means the equipped ranged weapon/autoattack only. Relics/sigils/totems are
+NOT_RANGED_WEAPON; missing item metadata remains unknown. This is not spell
+range: learned offensive spells still require the engine IsSpellInRange index
+overload, since the current API has no verified native spell-range equivalent.
 It is a protected passive current-target read: attackability, visibility and
 pre/post identity are checked. It never changes EnableRangeCheck. Nil means
 unknown; the aura keeps its original range fallback.
 
 WeakAuras.GetWrathTargetDirection returns a fresh validated record or nil:
 angleDegrees (+left/-right), half, direction, distance2D, distanceSquared,
-heightDifference and sampleTime. It exposes no GUID or coordinates. Both
+heightDifference, distance3D, playerFacingRadians, targetBearingRadians and
+sampleTime. Distances are geometric unit-center yards, not hitbox/melee reach.
+Both heading fields use world north in radians [0,2pi), with bearing from player
+to target. The current client exposes no target-own-facing getter; no guessed
+UnitFacing-like function or inferred movement/model heading is used. It exposes no GUID or coordinates. Both
 friendly and enemy targets are supported when the native data is valid.
 Relative geometry does not establish attack success or the target's facing.
 

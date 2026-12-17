@@ -320,6 +320,94 @@ class Cases:
           World.attackable=true;World.dead=true;assert(select(2,Private.GetWrathTargetRange())=='TARGET_DEAD')
           World.dead=false;World.rangeRetarget=true;assert(select(2,Private.GetWrathTargetRange())=='TARGET_CHANGED')""")
 
+    def test_direction_exact_geometric_distances_and_world_heading_fields(self):
+        self.check("""World.playerPosition={-4,-3,-5,0};World.targetPosition={-1,1,7,0};World.heading=-math.pi/2
+          local d,r=Private.GetWrathTargetDirection();assert(r=='OK'and d.distance2D==5 and d.distance3D==13)
+          assert(d.heightDifference==12 and d.distanceSquared==25)
+          assert(math.abs(d.playerFacingRadians-3*math.pi/2)<1e-10)
+          assert(math.abs(d.targetBearingRadians-math.atan(4/3))<1e-10)
+          assert(d.targetFacing==nil and d.targetFacingRadians==nil and d.targetToPlayerFacing==nil)
+          World.heading=World.heading+200*math.pi;d=Private.GetWrathTargetDirection()
+          assert(d.playerFacingRadians>=0 and d.playerFacingRadians<2*math.pi)
+          assert(d.targetBearingRadians>=0 and d.targetBearingRadians<2*math.pi)
+          World.targetPosition[3]=1e200;d,r=Private.GetWrathTargetDirection()
+          assert(d==nil and r=='POSITION_UNAVAILABLE')""")
+
+    def test_unverified_facing_names_and_position_extra_returns_cannot_invent_target_yaw(self):
+        self.check("""local calls=0;UnitFacing=function()calls=calls+1;return 1 end
+          GetUnitFacing=function()calls=calls+1;error('unverified getter')end
+          C_UnitInfo={GetFacing=function()calls=calls+1;return 2 end}
+          local d,r=Private.GetWrathTargetDirection();assert(r=='OK'and calls==0)
+          for _,key in ipairs({'targetFacing','targetFacingRadians','targetFacingDegrees',
+            'targetToPlayerFacing','targetToPlayerFacingRadians','targetToPlayerFacingDegrees'})do assert(d[key]==nil)end
+          World.targetPosition[1]=11;d=Private.GetWrathTargetDirection();assert(d and calls==0 and d.targetFacingRadians==nil)
+          UnitPosition=function()return 1,2,3,0,1.5 end
+          d,r=Private.GetWrathTargetDirection();assert(d==nil and r=='POSITION_UNAVAILABLE'and calls==0)""")
+
+    def test_range_default_and_explicit_valid_selectors_use_real_enum_without_item_reads(self):
+        self.check("""local calls={};C_SwingTimer.IsTargetWithinSwingRange=function(value)calls[#calls+1]=value;return true end
+          GetInventoryItemID=function()error('melee unexpectedly read gear')end
+          assert(Private.GetWrathTargetRange()==true)
+          assert(Private.GetWrathTargetRange('MainHand')==true and Private.GetWrathTargetRange(0)==true)
+          assert(Private.GetWrathTargetRange('OffHand')==true and Private.GetWrathTargetRange(1)==true)
+          assert(#calls==5 and calls[1]==0 and calls[2]==0 and calls[3]==0 and calls[4]==1 and calls[5]==1)
+          for _,bad in ipairs({false,{},-1,.5,3,'mainhand','ranged','Invalid'})do
+            local value,reason=Private.GetWrathTargetRange(bad);assert(value==nil and reason=='INVALID_SWING_TYPE')
+          end
+          Enum.PlayerSwingType.MainHand=1;assert(select(2,Private.GetWrathTargetRange())=='ENUM_UNAVAILABLE')
+          Enum.PlayerSwingType.Ranged=0;assert(select(2,Private.GetWrathTargetRange('Ranged'))=='ENUM_UNAVAILABLE')
+          assert(#calls==5)""")
+
+    def test_ranged_weapon_known_subclasses_use_selector2_and_tristate(self):
+        self.check("""GetInventoryItemID=function(unit,slot)assert(unit=='player'and slot==18);return 123 end
+          local subclass=2;C_Item={GetItemInfoInstant=function(id)
+            return id,'localized','localized','INVTYPE_RANGEDRIGHT','icon',2,subclass
+          end}
+          local calls=0;C_SwingTimer.IsTargetWithinSwingRange=function(kind)
+            calls=calls+1;assert(kind==2);return World.range
+          end
+          for _,class in ipairs({2,3,16,18,19})do subclass=class
+            assert(Private.GetWrathTargetRange('Ranged')==true and Private.GetWrathTargetRange(2)==true)
+          end
+          World.range=false;local value,r=Private.GetWrathTargetRange(2);assert(value==false and r=='OK')
+          World.range=nil;value,r=Private.GetWrathTargetRange(2);assert(value==nil and r=='NO_RANGE_DATA')
+          assert(calls==12)""")
+
+    def test_ranged_relic_sigil_totem_empty_and_partial_data_are_unknown_never_false(self):
+        self.check("""local item=123;GetInventoryItemID=function()return item end
+          local class,subclass,equip=4,7,'INVTYPE_RELIC'
+          C_Item={GetItemInfoInstant=function(id)return id,'localized','localized',equip,'icon',class,subclass end}
+          C_SwingTimer.IsTargetWithinSwingRange=function()error('invalid weapon was evaluated')end
+          for _,relic in ipairs({7,8,9,10})do subclass=relic
+            local value,r=Private.GetWrathTargetRange('Ranged');assert(value==nil and r=='NOT_RANGED_WEAPON')
+          end
+          class=2;subclass=0;equip='INVTYPE_RANGED';assert(select(2,Private.GetWrathTargetRange(2))=='NOT_RANGED_WEAPON')
+          subclass=2;equip='INVTYPE_RELIC';assert(select(2,Private.GetWrathTargetRange(2))=='NOT_RANGED_WEAPON')
+          item=nil;assert(select(2,Private.GetWrathTargetRange(2))=='NOT_RANGED_WEAPON')
+          item=123;C_Item.GetItemInfoInstant=function()return 123,'type','sub','INVTYPE_RANGED','icon',2 end
+          assert(select(2,Private.GetWrathTargetRange(2))=='RANGED_WEAPON_UNKNOWN')
+          C_Item.GetItemInfoInstant=function()return 456,'type','sub','INVTYPE_RANGED','icon',2,2 end
+          assert(select(2,Private.GetWrathTargetRange(2))=='RANGED_WEAPON_UNKNOWN')
+          C_Item=nil;assert(select(2,Private.GetWrathTargetRange(2))=='RANGED_WEAPON_UNKNOWN')
+          GetInventoryItemID=nil;assert(select(2,Private.GetWrathTargetRange(2))=='RANGED_WEAPON_UNKNOWN')""")
+
+    def test_ranged_api_errors_target_and_weapon_rebinding_are_unknown_and_recover(self):
+        self.check("""local item=123;GetInventoryItemID=function()return item end
+          C_Item={GetItemInfoInstant=function(id)return id,'type','sub','INVTYPE_RANGED','icon',2,2 end}
+          C_SwingTimer.IsTargetWithinSwingRange=function()item=456;return true end
+          assert(select(2,Private.GetWrathTargetRange(2))=='EQUIPMENT_CHANGED')
+          C_SwingTimer.IsTargetWithinSwingRange=function()World.target='OTHER';return true end
+          assert(select(2,Private.GetWrathTargetRange(2))=='TARGET_CHANGED')
+          C_SwingTimer.IsTargetWithinSwingRange=function()error('range fails')end
+          assert(select(2,Private.GetWrathTargetRange(2))=='API_ERROR')
+          C_Item.GetItemInfoInstant=function()error('metadata fails')end
+          assert(select(2,Private.GetWrathTargetRange(2))=='API_ERROR')
+          C_Item.GetItemInfoInstant=function(id)return id,'type','sub','INVTYPE_RANGED','icon',2,2 end
+          C_SwingTimer.IsTargetWithinSwingRange=function()return true end
+          assert(Private.GetWrathTargetRange(2)==true)
+          local reads=0;GetInventoryItemID=function()reads=reads+1;if reads==2 then World.target='REBOUND'end;return item end
+          assert(select(2,Private.GetWrathTargetRange(2))=='TARGET_CHANGED')""")
+
 
 class Lua51(Cases, unittest.TestCase):
     engine = "lua51"

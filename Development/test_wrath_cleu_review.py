@@ -105,7 +105,9 @@ class Cases:
 
     def test_public_readers_never_expose_raw_identity_or_error_text(self):
         self.check("""local value,reason=Private.GetWrathTargetDirection();assert(reason=='OK')
-          local n=0;for key in pairs(value)do n=n+1;assert(key~='player'and key~='target'and key~='map'and key~='x')end;assert(n==7)
+      local allowed={angleDegrees=true,half=true,direction=true,distance2D=true,distanceSquared=true,
+        heightDifference=true,sampleTime=true,distance3D=true,playerFacingRadians=true,targetBearingRadians=true}
+      local n=0;for key in pairs(value)do n=n+1;assert(allowed[key], 'unexpected public geometry field')end;assert(n==10)
           UnitPosition=function()error('SECRET_GUID_AND_COORDINATES')end
           value,reason=Private.GetWrathTargetDirection();assert(value==nil and reason=='API_ERROR')
           C_SwingTimer.IsTargetWithinSwingRange=function()error('SECRET_RANGE')end

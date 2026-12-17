@@ -9,8 +9,8 @@ local WeakAuras = WeakAuras
 
 -- Protected native reads for custom auras; their sandbox does not expose pcall.
 -- Absence/invalid data stays unknown so each aura retains its legacy fallback.
-function WeakAuras.GetWrathTargetRange()
-  return Private.GetWrathTargetRange()
+function WeakAuras.GetWrathTargetRange(swingType)
+  return Private.GetWrathTargetRange(swingType)
 end
 
 function WeakAuras.GetWrathTargetDirection()

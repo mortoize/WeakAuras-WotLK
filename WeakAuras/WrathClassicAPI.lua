@@ -165,22 +165,73 @@ local function sameIdentity(before, attackable)
   return after and before.player == after.player and before.target == after.target
 end
 
-local function readRange()
+local swingTypes = { MainHand = 0, OffHand = 1, Ranged = 2 }
+local rangedWeaponSubclasses = { [2] = true, [3] = true, [16] = true, [18] = true, [19] = true }
+local rangedEquipLocations = { INVTYPE_RANGED = true, INVTYPE_THROWN = true, INVTYPE_RANGEDRIGHT = true }
+
+local function swingType(selector)
+  local enumeration = type(Enum) == "table" and Enum.PlayerSwingType
+  if type(enumeration) ~= "table" then return nil, "ENUM_UNAVAILABLE" end
+  local name = selector == nil and "MainHand" or selector
+  if type(name) == "number" then
+    name = nil
+    for candidate, expected in pairs(swingTypes) do
+      if selector == expected then name = candidate; break end
+    end
+  end
+  if type(name) ~= "string" or swingTypes[name] == nil then
+    return nil, "INVALID_SWING_TYPE"
+  end
+  local value = enumeration[name]
+  if value ~= swingTypes[name] then return nil, "ENUM_UNAVAILABLE" end
+  return value, name
+end
+
+-- Ranged means a ranged weapon's autoattack, never a caster's main spell.
+-- Verify the actual equipped item; relics, sigils and totems are not weapons.
+-- Equipped items are already in the client's cache. Missing/partial item
+-- metadata stays unknown; localized item-type names are not used as evidence.
+local function rangedWeapon()
+  if type(GetInventoryItemID) ~= "function" or type(C_Item) ~= "table"
+    or type(C_Item.GetItemInfoInstant) ~= "function" then
+    return nil, "RANGED_WEAPON_UNKNOWN"
+  end
+  local itemID = GetInventoryItemID("player", 18)
+  if itemID == nil then return nil, "NOT_RANGED_WEAPON" end
+  if not positiveInteger(itemID) then return nil, "RANGED_WEAPON_UNKNOWN" end
+  local info = pack(C_Item.GetItemInfoInstant(itemID))
+  if info.n ~= 7 or info[1] ~= itemID or not flag(info[6]) or not flag(info[7])
+    or type(info[4]) ~= "string" then
+    return nil, "RANGED_WEAPON_UNKNOWN"
+  end
+  if info[6] ~= 2 or not rangedWeaponSubclasses[info[7]] or not rangedEquipLocations[info[4]] then
+    return nil, "NOT_RANGED_WEAPON"
+  end
+  return itemID
+end
+
+local function readRange(selector)
   if type(C_SwingTimer) ~= "table" or type(C_SwingTimer.IsTargetWithinSwingRange) ~= "function" then
     return nil, "UNSUPPORTED"
   end
-  local enumeration = type(Enum) == "table" and Enum.PlayerSwingType
-  local mainHand = type(enumeration) == "table" and enumeration.MainHand
-  if not finite(mainHand) or mainHand < 0 or mainHand ~= floor(mainHand) then
-    return nil, "ENUM_UNAVAILABLE"
-  end
+  local selected, selectedName = swingType(selector)
+  if selected == nil then return nil, selectedName end
   local before, reason = identity(true)
   if not before then
     return nil, reason
   end
-  local value = C_SwingTimer.IsTargetWithinSwingRange(mainHand)
+  local weaponID
+  if selectedName == "Ranged" then
+    weaponID, reason = rangedWeapon()
+    if not weaponID then return nil, reason end
+  end
+  local value = C_SwingTimer.IsTargetWithinSwingRange(selected)
+  local sameWeapon = not weaponID or GetInventoryItemID("player", 18) == weaponID
   if not sameIdentity(before, true) then
     return nil, "TARGET_CHANGED"
+  end
+  if not sameWeapon then
+    return nil, "EQUIPMENT_CHANGED"
   end
   if value == nil then
     return nil, "NO_RANGE_DATA"
@@ -192,9 +243,10 @@ local function readRange()
 end
 
 -- boolean/nil plus a bounded reason. nil never means out of range.
+-- selector: nil (MainHand), exact enum name or Enum.PlayerSwingType value.
 -- No EnableRangeCheck: that flag belongs to every addon in the Lua session.
-function Private.GetWrathTargetRange()
-  local ok, value, reason = pcall(readRange)
+function Private.GetWrathTargetRange(selector)
+  local ok, value, reason = pcall(readRange, selector)
   if not ok then
     return nil, "API_ERROR"
   end
@@ -272,7 +324,8 @@ local function readDirection()
   local x, y = target[1] - player[1], target[2] - player[2]
   local squared = x * x + y * y
   local height = target[3] - player[3]
-  if not finite(squared) or not finite(height) then
+  local squared3D = squared + height * height
+  if not finite(squared) or not finite(height) or not finite(squared3D) then
     return nil, "POSITION_UNAVAILABLE"
   end
   if squared < 0.0625 then
@@ -286,18 +339,28 @@ local function readDirection()
     half = magnitude < 85 and "FRONT" or magnitude > 95 and "BACK" or "SIDE",
     direction = directions[floor((angle % 360 + 22.5) / 45) % 8 + 1],
     distance2D = sqrt(squared),
+    distance3D = sqrt(squared3D),
     distanceSquared = squared,
     heightDifference = height,
+    playerFacingRadians = heading % (2 * pi),
+    targetBearingRadians = atan2(y, x) % (2 * pi),
     sampleTime = finished,
   }, "OK"
 end
 
 -- Fresh relative geometry only; no GUID/world coordinate is exposed or saved.
+-- Distances are geometric unit-center distances in yards, not melee reach.
+-- playerFacingRadians and targetBearingRadians are world-north headings in
+-- [0,2*pi); bearing points player -> target. angleDegrees is player-relative,
+-- positive to the left. No target-own-facing getter exists in the current API:
+-- there is deliberately no targetFacing/targetToPlayerFacing field to guess.
 -- OK means a stable computable sample, not attack success or target-facing.
 -- Other fixed reasons: UNSUPPORTED, IDENTITY_UNAVAILABLE, NO_TARGET,
 -- NOT_VISIBLE, POSITION_UNAVAILABLE, DIFFERENT_MAP, TARGET_CHANGED,
 -- UNSTABLE_SNAPSHOT, TOO_CLOSE, API_ERROR. Range also has ENUM_UNAVAILABLE,
--- NOT_ATTACKABLE, TARGET_DEAD, NO_RANGE_DATA and INVALID_RANGE.
+-- NOT_ATTACKABLE, TARGET_DEAD, NO_RANGE_DATA, INVALID_RANGE,
+-- INVALID_SWING_TYPE, RANGED_WEAPON_UNKNOWN, NOT_RANGED_WEAPON and
+-- EQUIPMENT_CHANGED.
 function Private.GetWrathTargetDirection()
   local ok, value, reason = pcall(readDirection)
   if not ok then
