@@ -3,6 +3,11 @@
 Write release notes under a heading that matches the tag version, for example `## 5.0.0`.
 Use <:WALurk:1341460510360604673> or when in June <:WALurkPride:1379014370197110916>
 
+## 2026.12.17-Mortoize-RC6
+
+- Az options ModelPicker/TriggerTemplate addon-guardja a valódi OptionsPrivate.Private engine bridge-et használja. A RC5 távoli lintje jelezte a hibás lokális Private-hivatkozást; nincs linterelnyomás.
+- Mindkét valódi options-fogyasztó globális Private=nil környezetben, loading/reentrant LoadAddOn és native/legacy/partial/error profilokkal regressziózva; a régi névtérhibát visszahozó kontroll elbukik.
+
 ## 2026.12.17-Mortoize-RC5
 
 - A natív Tick solid setter az inicializáló és condition/animation színíró útban is működik; actual constructor→modify→color→texture switch→release/reuse regresszióval. A helyi RC4 tesztcsomag megőrzött előzmény, ez a véglegesítendő új jelölt.

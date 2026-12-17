@@ -9,4 +9,4 @@
 
 StopMotionTextures.lua
 
-## X-Mortoize-Release: 2026.12.17-Mortoize-RC5
+## X-Mortoize-Release: 2026.12.17-Mortoize-RC6

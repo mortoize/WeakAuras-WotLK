@@ -173,6 +173,46 @@ class Cases:
         loaded=false;loading=true;assert(Private.LoadOptions()and loads==1)
         """)
 
+    def test_actual_optionsprivate_pickers_without_global_private_and_reentrant_load(self):
+        model = section('WeakAurasOptions/WeakAurasOptions.lua', 'function OptionsPrivate.OpenModelPicker(', 'function OptionsPrivate.OpenCodeReview(')
+        template = section('WeakAurasOptions/WeakAurasOptions.lua', 'function OptionsPrivate.OpenTriggerTemplate(', 'OptionsPrivate.currentDynamicTextInput =')
+        for profile in ('native', 'absent', 'partial', 'throw'):
+            self.setUp()
+            self.check("""
+            Bridge=Private;Private=nil;OptionsPrivate={Private=Bridge};loads=0;opens=0;trees=0;created=0
+            TestFrame={window='old',newView={Open=function()opens=opens+1 end}}
+            local picker={modelTree={SetTree=function()trees=trees+1 end},Open=function()opens=opens+1 end}
+            OptionsPrivate.ModelPicker=function()return picker end
+            WeakAuras.ModelPaths={'Synthetic'};WeakAuras.prettyPrint=function()end
+            WeakAuras.CreateTemplateView=function(bridge,f)assert(bridge==Bridge and f==TestFrame);created=created+1;return {Open=function()opens=opens+1 end}end
+            loading={};loaded={};IsAddOnLoaded=function(name)return (loading[name]or loaded[name])and 1 or nil end
+            C_AddOns={IsAddOnLoaded=function(name)return (loading[name]or loaded[name])==true,loaded[name]==true end}
+            """)
+            if profile == 'absent': self.check('C_AddOns=nil')
+            if profile == 'partial': self.check('C_AddOns={} ')
+            if profile == 'throw': self.check("C_AddOns.IsAddOnLoaded=function()error('native fault')end")
+            self.vm.execute('local OptionsPrivate=OptionsPrivate;local frame=TestFrame;local L=setmetatable({},{__index=function(_,k)return k end});' + model + template)
+            self.check("""
+            LoadAddOn=function(name)
+              loads=loads+1;assert(not loading[name],'reentrant loader');loading[name]=true
+              if name=='WeakAurasModelPaths'then OptionsPrivate.OpenModelPicker({},'path')
+              else OptionsPrivate.OpenTriggerTemplate({},'target')end
+              loaded[name]=true;loading[name]=nil;return true
+            end
+            OptionsPrivate.OpenModelPicker({},'path');assert(loads==1 and opens==2 and trees==1)
+            OptionsPrivate.OpenTriggerTemplate({},'target');assert(loads==2 and opens==4 and created==1)
+            OptionsPrivate.OpenModelPicker({},'path');OptionsPrivate.OpenTriggerTemplate({},'target')
+            assert(loads==2 and opens==6 and Private==nil)
+            """)
+
+    def test_optionsprivate_missing_bridge_mutant_is_detected_in_real_picker(self):
+        self.check("Bridge=Private;Private=nil;OptionsPrivate={Private=Bridge};TestFrame={};OptionsPrivate.ModelPicker=function()return {Open=function()end}end")
+        text = section('WeakAurasOptions/WeakAurasOptions.lua', 'function OptionsPrivate.OpenModelPicker(', 'function OptionsPrivate.OpenCodeReview(')
+        bad = text.replace('OptionsPrivate.Private.IsAddOnLoaded', 'Private.IsAddOnLoaded', 1)
+        self.vm.execute('local OptionsPrivate=OptionsPrivate;local frame=TestFrame;' + bad)
+        with self.assertRaises(Exception):
+            self.check("OptionsPrivate.OpenModelPicker({},'path')")
+
     def test_actual_tick_constructor_modify_color_animation_and_pool_reuse(self):
         for native in (False, True):
             vm = caps.machine(self.engine)

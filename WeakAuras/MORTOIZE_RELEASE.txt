@@ -1,4 +1,4 @@
-WeakAuras-WotLK 2026.12.17-Mortoize-RC5
+WeakAuras-WotLK 2026.12.17-Mortoize-RC6
 
 Közös LibMortoizeWrathAPI-1.0 API1/minor2, rögzített öt payload/SHA/licenc-forrás. A CLEU consumer-előszűrés a nyers teljes supplied fejlécből kerül az adapter elé; a teljes payload/nil-arity, érdeklődő filterek, spell PARRY és profile cleanup megmarad.
 
