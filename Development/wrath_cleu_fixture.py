@@ -173,6 +173,11 @@ def section(source, start, end):
 def vm(engine, generic=True):
     lua = importlib.import_module("lupa." + engine).LuaRuntime(unpack_returned_tuples=True)
     lua.execute(MOCK)
+    # Load the actual embedded helper and its unchanged LibStub bootstrap.
+    lua.execute('strmatch=string.match')
+    embedded = ROOT / 'WeakAuras/Libs/LibMortoizeWrathAPI-1.0'
+    lua.execute((embedded / 'LibStub/LibStub.lua').read_text('utf-8-sig'))
+    lua.execute((embedded / 'LibMortoizeWrathAPI-1.0.lua').read_text('utf-8-sig'))
     loader = lua.eval("function(source) return assert(loadstring(source))('WeakAuras',Private) end")
     loader((ROOT / "WeakAuras/WrathClassicAPI.lua").read_text("utf-8-sig"))
     if generic:

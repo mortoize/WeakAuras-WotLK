@@ -3,7 +3,8 @@
 This port keeps Interface 30300 and its original Lua 5.1/LuaJIT behavior without
 WrathClassicAPI. Capability and record validation select the optional native
 backend; architecture, client bitness and a version marker do not select it.
-No global WoW API or other addon's table is replaced.
+Working native APIs and other addons' tables are left untouched. Missing or
+unusable pool factories are backfilled during initialization.
 
 ## Aura consumers
 
@@ -33,8 +34,12 @@ before fanout or deferred work. Valid native11 headers become the existing8
 header plus the complete payload. Native errors, malformed/stale data and
 missing capability preserve the original callback arguments exactly once.
 There is no timestamp deduplication: equal callbacks may be two real hits.
-Native-only inputs use a documented, bounded set of known original-client
-minimum schemas; unknown/incomplete native-only data cannot fabricate a hit.
+The embedded LibMortoizeWrathAPI-1.0 owns normalization. API1/minor1 requires
+at least8 supplied fields as the complete callback-context reference. Native-only
+and shorter inputs return no values, including plausible UNIT_DIED or SWING_DAMAGE
+payloads. This deliberately tightens the earlier candidate: payload shape does
+not establish current C callback identity after reentrancy. Missing, partial or
+throwing helper code cannot reopen the old native-only path.
 Public queued events never re-read the native getter. Their queue stores the
 argument count so internal and trailing nil values survive scheduling.
 
@@ -75,7 +80,7 @@ captured callback state without cancelling another owner's shared container.
 ## Candidate checks
 
 Development/mortoize_release.py ci requires the existing Lua suites, complete
-Lua5.1/LuaJIT compilation and seven Python source/consumer/review suites. The
+Lua5.1/LuaJIT compilation and all configured Python source/consumer/review suites. The
 same behavior suites run against the actual extracted installer. Synthetic
 client/native responses and operation counts are clearly separated from live
 render/combat/raid/FPS acceptance. The private installed-aura repository adds
@@ -83,6 +88,26 @@ all23 real import-codec roundtrips and its actual Attack Indicator integration.
 
 The feature includes upstream72591b1 (Model X/Y/Z order) through a normal merge.
 Original upstream authors, licenses and frozen embedded library bytes remain.
+
+## Shared helper and independent capabilities
+
+WRATH_HELPER.md and wrath-helper-lock.json record the embedded source pin,
+license, callback boundary and partial-profile contracts. The library adds no
+shared cache, event frame, timer or dispatcher. A higher compatible LibStub minor
+may be supplied by another addon. Raw library objects/capture records are not
+added to WA public/override tables; existing general LibStub access is unchanged.
+
+Internal nameplate and TTS consumers use separate HasNamePlateAPI and
+HasTextToSpeechAPI booleans. IsAwesomeEnabled keeps its2/1/false aggregate ABI.
+Nameplate event registration is atomic and recoverable; registration success is
+not dispatch qualification. Missing/error/scalar native nameplate results use
+the name-based host fallback without changing frozen LibGetFrame code.
+
+Pools.lua builds a coherent local fallback family and preserves each usable
+native factory. Cold shape checks create pool objects without acquiring frames
+or installing scripts. The required Acquire/Release/reset/reuse paths use actual
+LibCustomGlow and DynamicGroup consumers in tests; current x64 pool behavior and
+full UI workload still require native qualification.
 
 ## Precise numeric display distance
 

@@ -99,6 +99,12 @@ function AddMulti()
 end
 '''
 
+
+def load_capabilities(lua):
+    init=(ROOT/'WeakAuras/Init.lua').read_text(encoding='utf-8-sig')
+    capabilities=init[init.index('-- A TTS-only'):init.index('function WeakAuras.IsDBMRegistered()')]
+    lua.execute(capabilities)
+
 class AuraCases:
     engine=None
     def setUp(self):
@@ -106,6 +112,7 @@ class AuraCases:
         self.lua.execute(MOCK)
     def load(self,preamble=''):
         self.lua.execute(preamble)
+        load_capabilities(self.lua)
         self.lua.execute((ROOT/'WeakAuras/BuffTrigger2.lua').read_text(encoding='utf-8-sig'),'WeakAuras',self.lua.globals().Private)
     def check(self,s):self.lua.execute(s)
 

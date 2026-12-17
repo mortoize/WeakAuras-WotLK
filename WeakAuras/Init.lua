@@ -388,9 +388,6 @@ local versionStringFromToc = GetAddOnMetadata("WeakAuras", "Version")
 local versionString = versionStringFromToc
 local buildTime = "@build-time@"
 buildTime = buildTime ~= ("@" .. "build-time" .. "@") and buildTime or "2026" .. "05" .. "31" .. "17" .. "12" .. "00"
-local isAwesomeEnabled = C_VoiceChat and C_VoiceChat.SpeakText and 2 -- TTS available
-                        or C_NamePlate and C_NamePlate.GetNamePlateForUnit and 1 -- Nameplates available
-                        or false
 local isDBMRegistered = (DBM and type(DBM.Revision) == "number" and DBM.Revision >= 20250929200404) and true or false
 
 WeakAuras.versionString = versionString
@@ -398,8 +395,56 @@ WeakAuras.buildTime = buildTime
 WeakAuras.newFeatureString = "|TInterface\\OptionsFrame\\UI-OptionsFrame-NewFeatureIcon:0|t"
 WeakAuras.BuildInfo = select(4, GetBuildInfo())
 
+-- A TTS-only or partial extension must not enable nameplate listeners.
+-- Check registration support per getter identity, without retaining events.
+-- This does not qualify event dispatch or the getter's runtime return values.
+local nameplateGetter, nameplateEventsAvailable, nameplateProbe
+local function RegisterNamePlateEvents(frame)
+  local added = pcall(frame.RegisterEvent, frame, "NAME_PLATE_UNIT_ADDED")
+  local removed = added and pcall(frame.RegisterEvent, frame, "NAME_PLATE_UNIT_REMOVED")
+  if not removed then
+    pcall(frame.UnregisterEvent, frame, "NAME_PLATE_UNIT_ADDED")
+    pcall(frame.UnregisterEvent, frame, "NAME_PLATE_UNIT_REMOVED")
+    return false
+  end
+  return true
+end
+
+function WeakAuras.HasNamePlateAPI()
+  local getter = type(C_NamePlate) == "table" and rawget(C_NamePlate, "GetNamePlateForUnit")
+  if type(getter) ~= "function" then
+    nameplateGetter, nameplateEventsAvailable = nil, false
+    return false
+  end
+  if getter ~= nameplateGetter then
+    nameplateGetter = getter
+    nameplateProbe = nameplateProbe or CreateFrame("Frame")
+    nameplateEventsAvailable = RegisterNamePlateEvents(nameplateProbe)
+    pcall(nameplateProbe.UnregisterEvent, nameplateProbe, "NAME_PLATE_UNIT_ADDED")
+    pcall(nameplateProbe.UnregisterEvent, nameplateProbe, "NAME_PLATE_UNIT_REMOVED")
+  end
+  return nameplateEventsAvailable
+end
+
+function Private.RegisterNamePlateEvents(frame)
+  local getter = type(C_NamePlate) == "table" and rawget(C_NamePlate, "GetNamePlateForUnit")
+  if type(getter) ~= "function" then
+    nameplateGetter, nameplateEventsAvailable = nil, false
+    return false
+  end
+  -- An explicit new dispatcher may recover after a transient registration
+  -- failure even if the native getter function itself has not changed.
+  nameplateGetter = getter
+  nameplateEventsAvailable = RegisterNamePlateEvents(frame)
+  return nameplateEventsAvailable
+end
+
+function WeakAuras.HasTextToSpeechAPI()
+  return type(C_VoiceChat) == "table" and type(rawget(C_VoiceChat, "SpeakText")) == "function"
+end
+
 function WeakAuras.IsAwesomeEnabled()
-  return isAwesomeEnabled
+  return WeakAuras.HasTextToSpeechAPI() and 2 or WeakAuras.HasNamePlateAPI() and 1 or false
 end
 
 function WeakAuras.IsDBMRegistered()

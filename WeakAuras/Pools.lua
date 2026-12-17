@@ -9,7 +9,6 @@
 ---@field inactiveObjects any[]
 ---@field numActiveObjects number
 ---@field disallowResetIfNew? boolean
-if ObjectPoolMixin then return end
 
 --- @private
 local Private = select(2, ...);
@@ -23,6 +22,16 @@ local type = type
 local Mixin = Private.Mixin
 local CreateFromMixins = Private.CreateFromMixins
 local nop = Private.noop
+
+-- Keep a complete fallback family local: a partial client layer must not
+-- suppress missing factories or replace the working native facilities.
+local ObjectPoolMixin, FramePoolMixin, TexturePoolMixin
+local FontStringPoolMixin, FramePoolCollectionMixin, FixedSizeFramePoolCollectionMixin
+local FontStringPoolCollectionMixin, CreateObjectPool, CreateFramePool
+local CreateTexturePool, CreateFontStringPool, CreateFramePoolCollection
+local CreateFixedSizeFramePoolCollection, CreateFontStringPoolCollection, FramePool_Hide
+local FramePool_HideAndClearAnchors, TexturePool_Hide, TexturePool_HideAndClearAnchors
+local FontStringPool_Hide, FontStringPool_HideAndClearAnchors
 
 local StandardScriptHandlerSet = {
 	OnLoad = true,
@@ -637,4 +646,63 @@ function FontStringPoolCollectionMixin:Acquire(fontStringTemplate, parent, layer
 		newString:SetDrawLayer(layer, subLayer);
 	end
 	return newString;
+end
+
+-- Pools load before embeds.xml: unmodified libraries also need the missing
+-- legacy facilities. Qualify factory shape once, without acquiring a frame or
+-- installing scripts; a function-shaped but partial factory is not sufficient.
+local factoryProbes = {
+  CreateObjectPool = {n = 2, function() return {} end, nop},
+  CreateFramePool = {n = 4, "Frame", UIParent, nil, nop},
+  CreateTexturePool = {n = 5, UIParent, "ARTWORK", 0, nil, nop},
+  CreateFontStringPool = {n = 5, UIParent, "ARTWORK", 0, nil, nop},
+  CreateFramePoolCollection = {n = 0},
+  CreateFixedSizeFramePoolCollection = {n = 0},
+  CreateFontStringPoolCollection = {n = 0},
+}
+local function IsUsableFactory(factory, arguments)
+  if type(factory) ~= "function" then return false end
+  local ok, pool = pcall(factory, unpack(arguments, 1, arguments.n))
+  if not ok or type(pool) ~= "table" then return false end
+  for _, method in ipairs({"Acquire", "Release", "ReleaseAll", "GetNumActive"}) do
+    if type(pool[method]) ~= "function" then return false end
+  end
+  local valid, count = pcall(pool.GetNumActive, pool)
+  return valid and count == 0
+end
+
+-- Preserve each usable native factory/table independently. Fallback functions
+-- close over their local family, never a partial foreign mixin table.
+local fallback = {
+  ObjectPoolMixin = ObjectPoolMixin,
+  FramePoolMixin = FramePoolMixin,
+  TexturePoolMixin = TexturePoolMixin,
+  FontStringPoolMixin = FontStringPoolMixin,
+  FramePoolCollectionMixin = FramePoolCollectionMixin,
+  FixedSizeFramePoolCollectionMixin = FixedSizeFramePoolCollectionMixin,
+  FontStringPoolCollectionMixin = FontStringPoolCollectionMixin,
+  CreateObjectPool = CreateObjectPool,
+  CreateFramePool = CreateFramePool,
+  CreateTexturePool = CreateTexturePool,
+  CreateFontStringPool = CreateFontStringPool,
+  CreateFramePoolCollection = CreateFramePoolCollection,
+  CreateFixedSizeFramePoolCollection = CreateFixedSizeFramePoolCollection,
+  CreateFontStringPoolCollection = CreateFontStringPoolCollection,
+  FramePool_Hide = FramePool_Hide,
+  FramePool_HideAndClearAnchors = FramePool_HideAndClearAnchors,
+  TexturePool_Hide = TexturePool_Hide,
+  TexturePool_HideAndClearAnchors = TexturePool_HideAndClearAnchors,
+  FontStringPool_Hide = FontStringPool_Hide,
+  FontStringPool_HideAndClearAnchors = FontStringPool_HideAndClearAnchors,
+}
+for name, value in pairs(fallback) do
+  local arguments = factoryProbes[name]
+  local usable = type(_G[name]) == type(value)
+  if arguments then
+    local ok, valid = pcall(IsUsableFactory, _G[name], arguments)
+    usable = ok and valid
+  end
+  if not usable then
+    _G[name] = value
+  end
 end

@@ -1,6 +1,6 @@
 """Independent adversarial tests of actual BuffTrigger2, using its runtime fixture.
 
-No source extraction, cache model, native performance or live-client claims.
+No BuffTrigger2 extraction, cache model, native performance or live-client claims.
 """
 import argparse
 import importlib
@@ -23,6 +23,7 @@ class ReviewCases:
 
     def load(self, preamble=""):
         self.lua.execute(preamble)
+        fixture.load_capabilities(self.lua)
         self.lua.execute((ROOT / "WeakAuras/BuffTrigger2.lua").read_text(encoding="utf-8-sig"),
                          "WeakAuras", self.lua.globals().Private)
 

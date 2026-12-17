@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "library": "LibMortoizeWrathAPI-1.0",
+  "repository": "mortoize/LibMortoizeWrathAPI-1.0",
+  "commit": "8a270fff4c4d6d269be722edecc1dfe3570c288d",
+  "version": "0.1.0-RC1",
+  "apiVersion": 1,
+  "libStubMinor": 1,
+  "prefix": "WeakAuras/Libs/LibMortoizeWrathAPI-1.0",
+  "files": {
+    "LibMortoizeWrathAPI-1.0.lua": "c133839ed8032568e9510b5a7ce865e113de8a2c133097f0f5eb11c032be57f2",
+    "LibMortoizeWrathAPI-1.0.xml": "6cbe017d3703ace2ac2eb3ab2b5125784cc4f92b2273453cabd6c2754951fd7f",
+    "LICENSE": "2696b17f6f9979490acbec65b3536f7c19c627a6c4181713cf70e8adb3276100",
+    "THIRD_PARTY.json": "1fbcb38d676d7bbbb9d9758fe1754e8c20d6bc0b42a4ec7e55f465efeb7f10cf",
+    "LibStub/LibStub.lua": "f378dd3e36f8c6cf6e72bdb79a41171649f59b07d6489ff3e7dab94403a2e9b1"
+  }
+}

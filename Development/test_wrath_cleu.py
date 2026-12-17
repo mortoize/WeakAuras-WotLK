@@ -18,8 +18,9 @@ EVENTS = [
     "SPELL_EXTRA_ATTACKS", "UNIT_DIED", "SPELL_RESURRECT", "UNKNOWN_EVENT",
 ]
 
-# Explicit minimum schemas accepted only when the callback supplied no args.
-# Normal legacy-args callbacks keep their original subtype/payload semantics.
+# Historical minimum-payload examples now all remain unknown without a full
+# supplied callback: native-only context is unqualified in helper contract 1.
+# Full legacy-args callbacks keep their original payload/arity semantics.
 NATIVE_ONLY = {
     "SWING_DAMAGE": [125], "SWING_MISSED": ["MISS"], "UNIT_DIED": [],
     "SPELL_DAMAGE": [133, "Spell", 4, 125], "SPELL_PERIODIC_DAMAGE": [133, "Spell", 4, 125],
@@ -112,19 +113,19 @@ class Cases:
           Test.native[15]=math.huge;assert(select('#',Private.GetCombatLogEventInfo())==0)
           Test.native=Test.Modern(a);Test.native.n=65;assert(select('#',Private.GetCombatLogEventInfo())==0)""")
 
-    def test_native_only_callback_preserves_subtype_routing_and_state(self):
+    def test_native_only_callback_is_unknown_without_context_reference(self):
         self.check("""Test.Add('a','SPELL_DAMAGE');local a=Test.Legacy('SPELL_DAMAGE',133,'Spell',4,125)
           Test.SetNative(a);Test.Ingress(a,true)
-          assert(Test.calls==1 and Equal(Test.State('a').payload,a))""")
+          assert(Test.calls==0 and Test.State('a')==nil)""")
 
-    def test_native_only_minimum_schemas_route_all_26_known_subtypes(self):
+    def test_native_only_known_minimum_payloads_remain_unknown(self):
         for kind, payload in NATIVE_ONLY.items():
             with self.subTest(kind=kind):
                 self.lua.globals().NativeKind = kind
                 self.lua.globals().NativeTail = self.lua.table_from(payload)
                 self.check("""Test.Add('minimum',NativeKind)
                   local a=Test.Legacy(NativeKind,unpack(NativeTail,1,#NativeTail));Test.SetNative(a);Test.Ingress(a,true)
-                  assert(Test.State('minimum')and Equal(Test.State('minimum').payload,a),NativeKind)""")
+                  assert(Test.State('minimum')==nil and Test.calls==0,NativeKind)""")
 
     def test_native_only_each_truncated_minimum_or_invalid_first_field_is_not_dispatched(self):
         for kind, payload in NATIVE_ONLY.items():
@@ -182,21 +183,22 @@ class Cases:
           assert(Equal(Pack(Private.GetCombatLogEventInfo(unpack(a,1,a.n))),a))
         end""")
 
-    def test_native_only_optional_tail_nil_arity_is_preserved(self):
+    def test_native_only_optional_tail_is_unknown_but_supplied_arity_is_preserved(self):
         self.check("""local a=Test.Legacy('SPELL_DAMAGE',133,'Spell',4,125,nil,false,nil,nil)
-          Test.SetNative(a);assert(Equal(Pack(Private.GetCombatLogEventInfo()),a))
-          a=Test.Legacy('UNIT_DIED');Test.SetNative(a);assert(Equal(Pack(Private.GetCombatLogEventInfo()),a))
+          Test.SetNative(a);assert(select('#',Private.GetCombatLogEventInfo())==0);assert(Equal(Pack(Private.GetCombatLogEventInfo(unpack(a,1,a.n))),a))
+          a=Test.Legacy('UNIT_DIED');Test.SetNative(a);assert(select('#',Private.GetCombatLogEventInfo())==0);assert(Equal(Pack(Private.GetCombatLogEventInfo(unpack(a,1,a.n))),a))
           a=Test.Legacy('SWING_DAMAGE',.5,nil,false,nil);Test.SetNative(a)
-          assert(Equal(Pack(Private.GetCombatLogEventInfo()),a))""")
+          assert(select('#',Private.GetCombatLogEventInfo())==0);assert(Equal(Pack(Private.GetCombatLogEventInfo(unpack(a,1,a.n))),a))""")
 
-    def test_native_only_minimum_gate_mutation_is_caught_by_actual_dispatch(self):
+    def test_short_ingress_gate_mutation_is_caught_by_actual_dispatch(self):
         source = (fixture.ROOT / 'WeakAuras/WrathClassicAPI.lua').read_text(encoding='utf-8-sig')
-        source = source.replace('if count == 0 and not validNativeOnlyPayload(native) then', 'if false then', 1)
+        self.assertIn('if count < 8 then return end', source)
+        source = source.replace('if count < 8 then return end', '', 1)
         self.lua.eval("function(source)assert(loadstring(source))('WeakAuras',Private)end")(source)
-        with self.assertRaisesRegex(Exception, 'fabricated SWING_DAMAGE'):
-            self.lua.execute("""Test.Add('a','SWING_DAMAGE');local a=Test.Legacy('SWING_DAMAGE')
-              Test.SetNative(a);Test.Ingress(a,true)
-              assert(Test.State('a')==nil,'fabricated SWING_DAMAGE')""")
+        with self.assertRaisesRegex(Exception, 'fabricated partial callback'):
+            self.lua.execute("""Test.Add('a','SWING_DAMAGE')
+              Test.frame.scripts.OnEvent(Test.frame,'COMBAT_LOG_EVENT_UNFILTERED',42,'SWING_DAMAGE','P','Source',17,'T','Target')
+              assert(Test.State('a')==nil,'fabricated partial callback')""")
 
     def test_two_identical_native_callbacks_are_not_deduplicated(self):
         self.check("""Test.Add('a','SWING_DAMAGE');local a=Test.Legacy('SWING_DAMAGE',125,-1)
@@ -236,10 +238,13 @@ class Cases:
         self.check("""Test.Add('a','SPELL_DAMAGE');local a=Test.Legacy('SPELL_DAMAGE',133,'Spell',4,125)
           Test.SetNative(a);Test.paused=true;Test.Ingress(a);assert(Test.calls==0 and Test.State('a')==nil)""")
 
-    def test_actual_swing_callback_uses_same_adapter_and_native_only_event(self):
+    def test_actual_swing_callback_context_gate_then_supplied_native_event(self):
         self.check("""WeakAuras.InitSwingTimer();local f=Test.SwingFrame();assert(f)
           local a=Test.Legacy('SWING_DAMAGE',125,-1);Test.SetNative(a)
+          local _,before=WeakAuras.GetSwingTimerInfo('main')
           f.scripts.OnEvent(f,'COMBAT_LOG_EVENT_UNFILTERED')
+          local _,ignored=WeakAuras.GetSwingTimerInfo('main');assert(before==ignored and Test.calls==0)
+          f.scripts.OnEvent(f,'COMBAT_LOG_EVENT_UNFILTERED',unpack(a,1,a.n))
           local duration,expires=WeakAuras.GetSwingTimerInfo('main');assert(duration==2 and expires==Now+2)
           assert(Test.calls==1)""")
 
@@ -254,6 +259,8 @@ class Cases:
     def test_actual_heal_absorb_hook_uses_native_adapter_without_altering_owner(self):
         self.check("""local f=Test.InitAbsorb();local a=Test.Legacy('SPELL_AURA_APPLIED',133,'Spell',4,'DEBUFF')
           Test.SetNative(a);f.hooks.OnEvent(f,'COMBAT_LOG_EVENT_UNFILTERED')
+          assert(Test.calls==0 and Test.healthPredictions==nil)
+          f.hooks.OnEvent(f,'COMBAT_LOG_EVENT_UNFILTERED',unpack(a,1,a.n))
           assert(Test.calls==1 and Test.healthPredictions[1].guid=='T')
           a=Test.Legacy('SPELL_HEAL',133,'Spell',4,125,0,20);Test.SetNative(a)
           f.hooks.OnEvent(f,'COMBAT_LOG_EVENT_UNFILTERED',unpack(a,1,a.n))

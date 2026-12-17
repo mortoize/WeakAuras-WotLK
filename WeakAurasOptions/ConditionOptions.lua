@@ -901,7 +901,7 @@ local function addControlsForChange(args, order, data, conditionVariable, totalA
       desc = function()
         local desc = descIfNoValue2(data, conditions[i].changes[j], "value", "message_type", propertyType, OptionsPrivate.Private.send_chat_message_types) or ""
         local messageType = type(conditions[i].changes[j].value) == "table" and conditions[i].changes[j].value.message_type
-        if messageType == "TTS" and WeakAuras.IsAwesomeEnabled() ~= 2 then
+        if messageType == "TTS" and not WeakAuras.HasTextToSpeechAPI() then
           desc = OptionsPrivate.AddCompatibilityNote(desc, false, L["|cFFff0000Note:|r Text-to-speech requires Awesome WotLK and is kept only for compatibility.\nIt has no effect without Awesome WotLK."])
         end
         return desc
@@ -1051,7 +1051,7 @@ local function addControlsForChange(args, order, data, conditionVariable, totalA
       desc = IsAddOnLoaded("AwesomeCVar") and L["Open the Voice Chat settings to configure the TTS."]
               or L["Install AwesomeCVar to open the Voice Chat settings."],
       set = setValueComplex("message_voice"),
-      disabled = function() return WeakAuras.IsAwesomeEnabled() ~= 2 end,
+      disabled = function() return not WeakAuras.HasTextToSpeechAPI() end,
       hidden = function()
         return not anyMessageType("TTS");
       end,
@@ -1372,7 +1372,7 @@ local function addControlsForChange(args, order, data, conditionVariable, totalA
       desc = function()
         local desc = descIfNoValue2(data, conditions[i].changes[j], "value", "glow_frame_type", propertyType, OptionsPrivate.Private.glow_frame_types) or ""
         local glowFrameType = type(conditions[i].changes[j].value) == "table" and conditions[i].changes[j].value.glow_frame_type
-        if glowFrameType == "NAMEPLATE" and not WeakAuras.IsAwesomeEnabled() then
+        if glowFrameType == "NAMEPLATE" and not WeakAuras.HasNamePlateAPI() then
           desc = OptionsPrivate.AddCompatibilityNote(desc, false, L["|cFFff0000Note:|r Nameplate anchoring requires Awesome WotLK and is kept only for compatibility.\nIt has no effect without Awesome WotLK."])
         end
         return desc
@@ -2159,10 +2159,10 @@ local function addControlsForIfLine(args, order, data, conditionVariable, totalA
         order = order,
         values = {
           group = L["Group player(s) found"],
-          enemies = OptionsPrivate.SetOptionTextDisabled(L["Enemy nameplate(s) found"], WeakAuras.IsAwesomeEnabled())
+          enemies = OptionsPrivate.SetOptionTextDisabled(L["Enemy nameplate(s) found"], WeakAuras.HasNamePlateAPI())
         },
         desc = function()
-          return check.type == "enemies" and not WeakAuras.IsAwesomeEnabled()
+          return check.type == "enemies" and not WeakAuras.HasNamePlateAPI()
             and OptionsPrivate.AddCompatibilityNote(nil, false, L["|cFFff0000Note:|r Nameplate units require Awesome WotLK and are kept only for compatibility.\nThey have no effect without Awesome WotLK."])
             or descIfNoValue(data, conditions[i].check, "type", currentConditionTemplate.type)
         end,

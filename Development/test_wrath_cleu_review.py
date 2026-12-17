@@ -38,9 +38,9 @@ class Cases:
           Test.Add('a',a[2]);Test.SetNative(a);Test.Ingress(a)
           assert(Equal(Test.State('a').payload,a)and Test.State('a').payload.n==61 and Test.calls==1)""")
 
-    def test_native_only_payloadless_unit_died_is_legitimate(self):
+    def test_native_only_payloadless_unit_died_has_unqualified_callback_context(self):
         self.check("""Test.Add('a','UNIT_DIED');local a=Test.Legacy('UNIT_DIED');Test.SetNative(a);Test.Ingress(a,true)
-          assert(Test.State('a').count==1 and Equal(Test.State('a').payload,a))""")
+          assert(Test.State('a')==nil and Test.calls==0);Test.Ingress(a);assert(Equal(Test.State('a').payload,a))""")
 
     def test_invalid_native_payload_falls_back_to_supplied_legacy_once(self):
         self.check("""Test.Add('a','SPELL_DAMAGE');local a=Test.Legacy('SPELL_DAMAGE',133,'Spell',4,125)

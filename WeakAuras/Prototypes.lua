@@ -7606,8 +7606,8 @@ Private.event_prototypes = {
       },
       {
         name = "onUpdateUnitTarget",
-        display = WeakAuras.newFeatureString .. Private.SetOptionTextDisabled(L["Advanced Caster's Target Check"], WeakAuras.IsAwesomeEnabled()),
-        desc = Private.AddCompatibilityNote(L["Check nameplate's target every 0.2s"], WeakAuras.IsAwesomeEnabled(), L["|cFFff0000Note:|r This option requires Awesome WotLK and is kept only for compatibility.\nIt has no effect without Awesome WotLK."]),
+        display = WeakAuras.newFeatureString .. Private.SetOptionTextDisabled(L["Advanced Caster's Target Check"], WeakAuras.HasNamePlateAPI()),
+        desc = Private.AddCompatibilityNote(L["Check nameplate's target every 0.2s"], WeakAuras.HasNamePlateAPI(), L["|cFFff0000Note:|r This option requires Awesome WotLK and is kept only for compatibility.\nIt has no effect without Awesome WotLK."]),
         type = "toggle",
         test = "true",
         enable = function(trigger)

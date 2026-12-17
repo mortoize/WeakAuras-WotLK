@@ -11,48 +11,9 @@ local function pack(...)
   return { n = select("#", ...), ... }
 end
 
-local function capture(getter)
-  return pack(getter())
-end
-
-local function optionalString(value)
-  return value == nil or type(value) == "string"
-end
-
 local function flag(value)
   return finite(value) and value == floor(value)
 end
-
-local function validCombatLogHeader(values)
-  return values.n >= 11 and values.n <= 64
-    and finite(values[1]) and type(values[2]) == "string" and values[2] ~= ""
-    and type(values[3]) == "boolean"
-    and optionalString(values[4]) and optionalString(values[5])
-    and flag(values[6]) and flag(values[7])
-    and optionalString(values[8]) and optionalString(values[9])
-    and flag(values[10]) and flag(values[11])
-end
-
--- With original callback arguments the complete packet is compared below.
--- Without them, admit only these known 3.3.5 minimum schemas. This is not a
--- Retail full-arity table: optional/trailing fields remain untouched. Unknown
--- native-only subtypes stay unknown rather than inventing an event payload.
-local nativeOnlySchemas = {
-  SWING_DAMAGE = "amount", SWING_MISSED = "text", UNIT_DIED = "header",
-  SPELL_DAMAGE = "spellAmount", SPELL_PERIODIC_DAMAGE = "spellAmount",
-  RANGE_DAMAGE = "spellAmount", SPELL_HEAL = "spellAmount",
-  SPELL_PERIODIC_HEAL = "spellAmount", SPELL_DRAIN = "spellAmount",
-  SPELL_EXTRA_ATTACKS = "spellAmount",
-  SPELL_MISSED = "spellText", SPELL_PERIODIC_MISSED = "spellText",
-  RANGE_MISSED = "spellText", SPELL_CAST_FAILED = "spellText",
-  SPELL_DISPEL = "spellExtra", SPELL_STOLEN = "spellExtra",
-  SPELL_INTERRUPT = "spellExtra",
-  SPELL_AURA_APPLIED = "spellAura", SPELL_AURA_REMOVED = "spellAura",
-  SPELL_AURA_REFRESH = "spellAura",
-  SPELL_AURA_APPLIED_DOSE = "spellDose", SPELL_AURA_REMOVED_DOSE = "spellDose",
-  SPELL_CAST_START = "spell", SPELL_CAST_SUCCESS = "spell",
-  SPELL_INSTAKILL = "spell", SPELL_RESURRECT = "spell",
-}
 
 local function nonempty(value)
   return type(value) == "string" and value ~= ""
@@ -62,75 +23,61 @@ local function positiveInteger(value)
   return flag(value) and value > 0
 end
 
-local function validNativeOnlyPayload(values)
-  local schema = nativeOnlySchemas[values[2]]
-  if not schema then return false end
-  if schema == "header" then return true end
-  local first = 12
-  if schema ~= "amount" and schema ~= "text" then
-    if values.n < 14 or not positiveInteger(values[12])
-      or not nonempty(values[13]) or not flag(values[14]) or values[14] < 0 then
-      return false
+-- The shared library owns callback-context qualification. Keep only a WA
+-- boundary here; incomplete/throwing/malformed libraries cannot replace the
+-- complete supplied legacy tuple or reopen the unqualified native-only path.
+local sharedStub, sharedLookup, sharedMinor, sharedLibrary
+local function combatLogLibrary()
+  local stub = LibStub
+  if type(stub) ~= "table" then return nil end
+  local lookup = rawget(stub, "GetLibrary")
+  local minors = rawget(stub, "minors")
+  local minor = type(minors) == "table" and rawget(minors, "LibMortoizeWrathAPI-1.0")
+  if type(lookup) ~= "function" then return nil end
+  if stub ~= sharedStub or lookup ~= sharedLookup or minor ~= sharedMinor or not sharedLibrary then
+    sharedStub, sharedLookup, sharedMinor = stub, lookup, minor
+    sharedLibrary = nil
+    local ok, library = pcall(lookup, stub, "LibMortoizeWrathAPI-1.0", true)
+    if ok and type(library) == "table" and rawget(library, "API_VERSION") == 1
+      and type(rawget(library, "GetContractVersion")) == "function" then
+      local valid, api, revision = pcall(library.GetContractVersion, library)
+      if valid and api == 1 and finite(revision) and revision >= 1 and revision % 1 == 0 then
+        sharedLibrary = library
+      end
     end
-    if schema == "spell" then return true end
-    first = 15
   end
-  if values.n < first then return false end
-  local value = values[first]
-  if schema == "amount" or schema == "spellAmount" then
-    return finite(value) and value >= 0
-  elseif schema == "text" or schema == "spellText" then
-    return nonempty(value)
-  elseif schema == "spellExtra" then
-    return positiveInteger(value)
-  elseif schema == "spellAura" or schema == "spellDose" then
-    return (value == "BUFF" or value == "DEBUFF")
-      and (schema ~= "spellDose" or values.n >= first + 1 and positiveInteger(values[first + 1]))
+  local library = sharedLibrary
+  if library and rawget(library, "API_VERSION") == 1
+    and type(rawget(library, "GetCombatLogEventInfo")) == "function" then
+    return library
   end
-  return false
 end
 
--- Call only from the actual CLEU callback, before dispatch/queueing. The getter
--- can retain the previous event outside that callback. Never cache by timestamp:
--- two identical callbacks may represent two genuine hits.
 function Private.GetCombatLogEventInfo(...)
-  local getter = type(CombatLogGetCurrentEventInfo) == "function" and CombatLogGetCurrentEventInfo
-  if not getter and type(C_CombatLog) == "table" and type(C_CombatLog.GetCurrentEventInfo) == "function" then
-    getter = C_CombatLog.GetCurrentEventInfo
-  end
-  if not getter then
-    return ...
-  end
-  local ok, native = pcall(capture, getter)
-  if not ok or not validCombatLogHeader(native) then
-    return ...
-  end
   local count = select("#", ...)
-  if count == 0 and not validNativeOnlyPayload(native) then
-    return ...
-  end
-  if count ~= 0 and native.n ~= count + 3 then
-    return ...
-  end
-  local legacyIndex = 0
-  for index = 1, native.n do
-    if index ~= 3 and index ~= 7 and index ~= 11 then
-      legacyIndex = legacyIndex + 1
-      if count ~= 0 and native[index] ~= select(legacyIndex, ...) then
-        return ...
+  if count < 8 then return end
+  local library = combatLogLibrary()
+  if library then
+    local capability = rawget(library, "GetCapability")
+    if type(capability) ~= "function" then return ... end
+    local ok, status, provider = pcall(capability, library, "combatlog")
+    -- Absence is a normal legacy profile. Do not allocate a result table or
+    -- compare fields that the shared helper would return unchanged anyway.
+    -- Capability is read each time so late native install/removal is visible.
+    if not ok or status ~= "available" or provider ~= "native" then return ... end
+    local result = pack(pcall(library.GetCombatLogEventInfo, library, ...))
+    if result[1] and result.n == count + 1 then
+      local matches = true
+      for index = 1, count do
+        if not rawequal(result[index + 1], (select(index, ...))) then
+          matches = false
+          break
+        end
       end
-    end
-    if index > 11 then
-      local kind = type(native[index])
-      if kind ~= "nil" and kind ~= "number" and kind ~= "boolean" and kind ~= "string" then
-        return ...
-      end
-      if kind == "number" and not finite(native[index]) then
-        return ...
-      end
+      if matches then return unpack(result, 2, result.n) end
     end
   end
-  return native[1], native[2], native[4], native[5], native[6], native[8], native[9], native[10], unpack(native, 12, native.n)
+  return ...
 end
 
 local function yes(value)

@@ -93,7 +93,7 @@ def ci():
               python_cases=sum(x['cases']for x in python_results),installer_python_cases=sum(x['cases']for x in installer_python_results),
               installer_cases=sum(x['cases']for x in installer_results),cases=sum(x['cases']for x in results),failures=0,errors=0,skipped=0,candidate_sha256=sha(raw),native_client_tested=False)
  (out/'test-results.json').write_text(json.dumps(receipt,indent=2)+'\n','utf-8')
- manifest=dict(addon=c['addon'],repository=c['repository'],version=c['version'],source_commit=git('rev-parse','HEAD'),source_dirty=bool(git('status','--porcelain','--untracked-files=no')),asset=name,sha256=sha(raw),roots=c['roots'],files={n:sha(v)for n,v in sorted(files.items())},tests_sha256=sha((out/'test-results.json').read_bytes()),native_client_tested=False,upstream_native_versions=c['native_versions'],frozen_files=c.get('frozen_files',{}),build_stamp=c.get('build_stamp'))
+ manifest=dict(addon=c['addon'],repository=c['repository'],version=c['version'],source_commit=git('rev-parse','HEAD'),source_dirty=bool(git('status','--porcelain','--untracked-files=no')),asset=name,sha256=sha(raw),roots=c['roots'],files={n:sha(v)for n,v in sorted(files.items())},tests_sha256=sha((out/'test-results.json').read_bytes()),native_client_tested=False,upstream_native_versions=c['native_versions'],frozen_files=c.get('frozen_files',{}),build_stamp=c.get('build_stamp'),wrath_helper_source=c.get('wrath_helper_source'))
  (out/'build-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n','utf-8');(out/'SHA256SUMS.txt').write_text(sha(raw)+'  '+name+'\n','utf-8')
  print(json.dumps(dict(version=c['version'],files=len(files),tests=receipt['cases'],sha256=sha(raw))))
 def publish():

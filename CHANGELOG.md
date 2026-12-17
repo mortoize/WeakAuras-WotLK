@@ -3,6 +3,13 @@
 Write release notes under a heading that matches the tag version, for example `## 5.0.0`.
 Use <:WALurk:1341460510360604673> or when in June <:WALurkPride:1379014370197110916>
 
+## 2026.12.17-Mortoize-RC3
+
+- Beágyazott LibMortoizeWrathAPI-1.0 API1/minor1 és védett közös CLEU-belépő; a teljes legacy tuple/nil-arity megmarad. Native-only kontextus továbbra nem minősített, a korábbi jelölt minimumsémás elfogadása megszűnik.
+- Hiányzó natív CLEU-provider mellett közvetlen legacy út, eredménytábla és mezőnkénti újraellenőrzés nélkül.
+- Részleges pool layernél koherens fallback; külön TTS/nameplate capability, atomi regisztráció és célzott recovery.
+- Kétmotoros actual-TOC/consumer/source és tényleges ZIP regressziók; korábbi vendor byte-ok és upstream Model XYZ fix megőrizve. Natív UI/raid/combat/terhelési elfogadás külön kapu.
+
 ## 5.22.1
 
 <:WALurk:1341460510360604673> 5.22.1

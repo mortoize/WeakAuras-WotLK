@@ -1342,9 +1342,7 @@ local frame = CreateFrame("Frame");
 frame.unitFrames = {};
 Private.frames["WeakAuras Generic Trigger Frame"] = frame;
 frame:RegisterEvent("PLAYER_ENTERING_WORLD");
-if WeakAuras.IsAwesomeEnabled() then
-  frame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
-  frame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+if Private.RegisterNamePlateEvents(frame) then
   genericTriggerRegisteredEvents["NAME_PLATE_UNIT_ADDED"] = true;
   genericTriggerRegisteredEvents["NAME_PLATE_UNIT_REMOVED"] = true;
 end
@@ -1396,7 +1394,7 @@ local function MultiUnitLoop(Func, unit, includePets, ...)
       Func(unit..i, ...)
     end
   elseif unit == "nameplate" then
-    if not WeakAuras.IsAwesomeEnabled() then
+    if not WeakAuras.HasNamePlateAPI() then
       return
     end
     for i = 1, 100 do
@@ -3500,10 +3498,7 @@ function WeakAuras.WatchUnitChange(unit)
     watchUnitChange:RegisterEvent("INSTANCE_ENCOUNTER_ENGAGE_UNIT");
     watchUnitChange:RegisterEvent("PARTY_MEMBERS_CHANGED")
     watchUnitChange:RegisterEvent("RAID_ROSTER_UPDATE")
-    if WeakAuras.IsAwesomeEnabled() then
-      watchUnitChange:RegisterEvent("NAME_PLATE_UNIT_ADDED")
-      watchUnitChange:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
-    end
+    Private.RegisterNamePlateEvents(watchUnitChange)
     watchUnitChange:RegisterEvent("UNIT_FACTION")
     watchUnitChange:RegisterEvent("PLAYER_ENTERING_WORLD")
     watchUnitChange:RegisterEvent("UNIT_PET")
@@ -4051,14 +4046,17 @@ do
   Private.frames["Nameplate Target Handler"] = nameplateTargetFrame
   ---@private
   function WeakAuras.WatchForNameplateTargetChange()
-    if not WeakAuras.IsAwesomeEnabled() then
+    if type(C_NamePlate) ~= "table" or type(rawget(C_NamePlate, "GetNamePlateForUnit")) ~= "function" then
       return
     end
     if not nameplateTargetFrame then
       nameplateTargetFrame = CreateFrame("Frame")
       nameplateTargetFrame:SetScript("OnUpdate", nameplateTargetOnUpdate)
-      nameplateTargetFrame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
-      nameplateTargetFrame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+      if not Private.RegisterNamePlateEvents(nameplateTargetFrame) then
+        nameplateTargetFrame:SetScript("OnUpdate", nil)
+        nameplateTargetFrame = nil
+        return
+      end
       nameplateTargetFrame:SetScript("OnEvent", nameplateTargetOnEvent)
     end
   end

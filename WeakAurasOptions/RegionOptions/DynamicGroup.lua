@@ -164,7 +164,7 @@ local function createOptions(id, data)
       order = 1.5,
       width = WeakAuras.normalWidth,
       name = L["Group by Frame"],
-      desc = OptionsPrivate.AddCompatibilityNote(L["Group and anchor each auras by frame.\n\n- Nameplates: attach to nameplates per unit.\n- Unit Frames: attach to unit frame buttons per unit.\n- Custom Frames: choose which frame each region should be anchored to."], WeakAuras.IsAwesomeEnabled(), L["|cFFff0000Note:|r Nameplate anchoring requires Awesome WotLK and is kept only for compatibility.\nIt has no effect without Awesome WotLK."]),
+      desc = OptionsPrivate.AddCompatibilityNote(L["Group and anchor each auras by frame.\n\n- Nameplates: attach to nameplates per unit.\n- Unit Frames: attach to unit frame buttons per unit.\n- Custom Frames: choose which frame each region should be anchored to."], WeakAuras.HasNamePlateAPI(), L["|cFFff0000Note:|r Nameplate anchoring requires Awesome WotLK and is kept only for compatibility.\nIt has no effect without Awesome WotLK."]),
       hidden = function() return data.grow == "CUSTOM" end,
     },
     anchorPerUnit = {
@@ -174,11 +174,11 @@ local function createOptions(id, data)
       order = 1.6,
       values = {
         ["UNITFRAME"] = L["Unit Frames"],
-        ["NAMEPLATE"] = OptionsPrivate.SetOptionTextDisabled(L["Nameplates"], WeakAuras.IsAwesomeEnabled()),
+        ["NAMEPLATE"] = OptionsPrivate.SetOptionTextDisabled(L["Nameplates"], WeakAuras.HasNamePlateAPI()),
         ["CUSTOM"] = L["Custom Frames"],
       },
       desc = function()
-        return data.anchorPerUnit == "NAMEPLATE" and not WeakAuras.IsAwesomeEnabled()
+        return data.anchorPerUnit == "NAMEPLATE" and not WeakAuras.HasNamePlateAPI()
           and OptionsPrivate.AddCompatibilityNote(nil, false, L["|cFFff0000Note:|r Nameplate anchoring requires Awesome WotLK and is kept only for compatibility.\nIt has no effect without Awesome WotLK."])
           or nil
       end,

@@ -32,7 +32,7 @@ Private.glow_action_types = {
 ---@type table<string, string>
 Private.glow_frame_types = {
   UNITFRAME = L["Unit Frame"],
-  NAMEPLATE = Private.SetOptionTextDisabled(L["Nameplate"], WeakAuras.IsAwesomeEnabled()),
+  NAMEPLATE = Private.SetOptionTextDisabled(L["Nameplate"], WeakAuras.HasNamePlateAPI()),
   FRAMESELECTOR = L["Frame Selector"],
   PARENTFRAME = L["Parent Frame"]
 }
@@ -1232,7 +1232,7 @@ Private.unit_types_bufftrigger_2 = Private.Mixin({
   party = L["Party"],
   boss = L["Boss"],
   arena = L["Arena"],
-  nameplate = Private.SetOptionTextDisabled(L["Nameplate"], WeakAuras.IsAwesomeEnabled()),
+  nameplate = Private.SetOptionTextDisabled(L["Nameplate"], WeakAuras.HasNamePlateAPI()),
   pet = L["Pet"],
   member = L["Specific Unit"],
   multi = L["Multi-target"]
@@ -1259,7 +1259,7 @@ Private.actual_unit_types_cast = Private.Mixin({
   raid = L["Raid"],
   boss = L["Boss"],
   arena = L["Arena"],
-  nameplate = Private.SetOptionTextDisabled(L["Nameplate"], WeakAuras.IsAwesomeEnabled()),
+  nameplate = Private.SetOptionTextDisabled(L["Nameplate"], WeakAuras.HasNamePlateAPI()),
   pet = L["Pet"],
   member = L["Specific Unit"],
 }, target_unit_types)
@@ -1269,7 +1269,7 @@ Private.actual_unit_types_cast_tooltip = L["• |cff00ff00Player|r, |cff00ff00Ta
 
 ---@type table<string, string>
 Private.threat_unit_types = Private.Mixin({
-  nameplate = Private.SetOptionTextDisabled(L["Nameplate"], WeakAuras.IsAwesomeEnabled()),
+  nameplate = Private.SetOptionTextDisabled(L["Nameplate"], WeakAuras.HasNamePlateAPI()),
   boss = L["Boss"],
   member = L["Specific Unit"],
   none = L["At Least One Enemy"]
@@ -1420,7 +1420,7 @@ Private.anchor_frame_types = {
   UIPARENT = L["Screen"],
   MOUSE = L["Mouse Cursor"],
   SELECTFRAME = L["Select Frame"],
-  NAMEPLATE = Private.SetOptionTextDisabled(L["Nameplates"], WeakAuras.IsAwesomeEnabled()),
+  NAMEPLATE = Private.SetOptionTextDisabled(L["Nameplates"], WeakAuras.HasNamePlateAPI()),
   UNITFRAME = L["Unit Frames"],
   CUSTOM = L["Custom"]
 }
@@ -1430,7 +1430,7 @@ Private.anchor_frame_types_group = {
   UIPARENT = L["Screen"],
   MOUSE = L["Mouse Cursor"],
   SELECTFRAME = L["Select Frame"],
-  NAMEPLATE = Private.SetOptionTextDisabled(L["Nameplates"], WeakAuras.IsAwesomeEnabled()),
+  NAMEPLATE = Private.SetOptionTextDisabled(L["Nameplates"], WeakAuras.HasNamePlateAPI()),
   CUSTOM = L["Custom"]
 }
 
@@ -2772,7 +2772,7 @@ Private.classification_types = {
   rare = L["Rare"],
   normal = L["Normal"],
   trivial = L["Trivial (Low Level)"],
-  minus = Private.SetOptionTextDisabled(L["Minus (Small Nameplate)"], WeakAuras.IsAwesomeEnabled())
+  minus = Private.SetOptionTextDisabled(L["Minus (Small Nameplate)"], WeakAuras.HasNamePlateAPI())
 }
 
   ---@type table<number, string>
@@ -2995,7 +2995,7 @@ Private.send_chat_message_types = {
   COMBAT = L["Blizzard Combat Text"],
   PRINT = L["Chat Frame"],
   ERROR = L["Error Frame"],
-  TTS = Private.SetOptionTextDisabled(L["Text-to-speech"], WeakAuras.IsAwesomeEnabled() == 2)
+  TTS = Private.SetOptionTextDisabled(L["Text-to-speech"], WeakAuras.HasTextToSpeechAPI())
 }
 
 ---@type table<string, string>
@@ -3793,7 +3793,7 @@ for i = 1, 40 do
   Private.multiUnitUnits.group["raidpet"..i] = true
   Private.multiUnitUnits.raid["raidpet"..i] = true
 end
-if WeakAuras.IsAwesomeEnabled() then
+if WeakAuras.HasNamePlateAPI() then
   for i = 1, 100 do
     Private.baseUnitId["nameplate"..i] = true
     Private.multiUnitUnits.nameplate["nameplate"..i] = true

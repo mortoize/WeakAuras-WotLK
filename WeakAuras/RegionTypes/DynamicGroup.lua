@@ -383,7 +383,7 @@ end
 local anchorers = {
   ["NAMEPLATE"] = function(data)
     return function(frames, activeRegions)
-      if not WeakAuras.IsAwesomeEnabled() and not WeakAuras.IsOptionsOpen() then
+      if not WeakAuras.HasNamePlateAPI() and not WeakAuras.IsOptionsOpen() then
         frames[WeakAuras.HiddenFrames] = frames[WeakAuras.HiddenFrames] or {}
         for _, regionData in ipairs(activeRegions) do
           tinsert(frames[WeakAuras.HiddenFrames], regionData)

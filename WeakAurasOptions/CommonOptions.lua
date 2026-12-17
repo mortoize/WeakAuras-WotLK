@@ -1335,7 +1335,7 @@ local function PositionOptions(id, data, _, hideWidthHeight, disableSelfPoint, g
                 and OptionsPrivate.Private.anchor_frame_types_group
                 or OptionsPrivate.Private.anchor_frame_types),
       desc = function()
-        return data.anchorFrameType == "NAMEPLATE" and not WeakAuras.IsAwesomeEnabled()
+        return data.anchorFrameType == "NAMEPLATE" and not WeakAuras.HasNamePlateAPI()
           and OptionsPrivate.AddCompatibilityNote(nil, false, L["|cFFff0000Note:|r Nameplate anchoring requires Awesome WotLK and is kept only for compatibility.\nIt has no effect without Awesome WotLK."])
           or nil
       end,

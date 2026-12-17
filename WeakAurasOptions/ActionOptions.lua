@@ -142,7 +142,7 @@ function OptionsPrivate.GetActionOptions(data)
         width = WeakAuras.normalWidth,
         name = L["Message Type"],
         desc = function()
-          return data.actions.start.message_type == "TTS" and WeakAuras.IsAwesomeEnabled() ~= 2
+          return data.actions.start.message_type == "TTS" and not WeakAuras.HasTextToSpeechAPI()
             and OptionsPrivate.AddCompatibilityNote(nil, false, L["|cFFff0000Note:|r Text-to-speech requires Awesome WotLK and is kept only for compatibility.\nIt has no effect without Awesome WotLK."])
             or nil
         end,
@@ -275,7 +275,7 @@ function OptionsPrivate.GetActionOptions(data)
                 or L["Install AwesomeCVar to open the Voice Chat settings."],
         name = L["Voice Settings"],
         order = 3.2,
-        disabled = function() return WeakAuras.IsAwesomeEnabled() ~= 2 or not data.actions.start.do_message end,
+        disabled = function() return not WeakAuras.HasTextToSpeechAPI() or not data.actions.start.do_message end,
         hidden = function() return data.actions.start.message_type ~= "TTS" end,
       },
       start_message = {
@@ -408,7 +408,7 @@ function OptionsPrivate.GetActionOptions(data)
             or data.actions.start.glow_frame_type == "NAMEPLATE"
           )
           and L["Require unit from trigger"] or nil
-          if data.actions.start.glow_frame_type == "NAMEPLATE" and not WeakAuras.IsAwesomeEnabled() then
+          if data.actions.start.glow_frame_type == "NAMEPLATE" and not WeakAuras.HasNamePlateAPI() then
             desc = OptionsPrivate.AddCompatibilityNote(desc, false, L["|cFFff0000Note:|r Nameplate anchoring requires Awesome WotLK and is kept only for compatibility.\nIt has no effect without Awesome WotLK."])
           end
           return desc
@@ -697,7 +697,7 @@ function OptionsPrivate.GetActionOptions(data)
         width = WeakAuras.normalWidth,
         name = L["Message Type"],
         desc = function()
-          return data.actions.finish.message_type == "TTS" and WeakAuras.IsAwesomeEnabled() ~= 2
+          return data.actions.finish.message_type == "TTS" and not WeakAuras.HasTextToSpeechAPI()
             and OptionsPrivate.AddCompatibilityNote(nil, false, L["|cFFff0000Note:|r Text-to-speech requires Awesome WotLK and is kept only for compatibility.\nIt has no effect without Awesome WotLK."])
             or nil
         end,
@@ -830,7 +830,7 @@ function OptionsPrivate.GetActionOptions(data)
                 or L["Install AwesomeCVar to open the Voice Chat settings."],
         name = L["Voice Settings"],
         order = 23.2,
-        disabled = function() return WeakAuras.IsAwesomeEnabled() ~= 2 or not data.actions.finish.do_message end,
+        disabled = function() return not WeakAuras.HasTextToSpeechAPI() or not data.actions.finish.do_message end,
         hidden = function() return data.actions.finish.message_type ~= "TTS" end,
       },
       finish_message = {
@@ -971,7 +971,7 @@ function OptionsPrivate.GetActionOptions(data)
             or data.actions.finish.glow_frame_type == "NAMEPLATE"
           )
           and L["Require unit from trigger"] or nil
-          if data.actions.finish.glow_frame_type == "NAMEPLATE" and not WeakAuras.IsAwesomeEnabled() then
+          if data.actions.finish.glow_frame_type == "NAMEPLATE" and not WeakAuras.HasNamePlateAPI() then
             desc = OptionsPrivate.AddCompatibilityNote(desc, false, L["|cFFff0000Note:|r Nameplate anchoring requires Awesome WotLK and is kept only for compatibility.\nIt has no effect without Awesome WotLK."])
           end
           return desc

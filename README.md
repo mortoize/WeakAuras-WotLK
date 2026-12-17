@@ -1,8 +1,10 @@
-# WeakAuras-WotLK 2026.12.9
+# WeakAuras-WotLK
+
+Current feature candidate: **2026.12.17-Mortoize-RC3**. Shared WrathAPI helper and partial-capability correctness; native acceptance pending. See [candidate contracts](Development/WRATH_HELPER.md).
 
 [Download stable installer](https://github.com/mortoize/WeakAuras-WotLK/releases/download/v2026.12.9/WeakAuras-WotLK-Mortoize-2026.12.9.zip) · [Maintenance release notes](MORTOIZE_RELEASE.md)
 
-Retain reviewed startup/progress/metadata repairs and the separately frozen original-WotLK LibGetFrame minor76/76-wotlk.1.
+Retain reviewed startup/progress/metadata repairs and the separately frozen original-WotLK LibGetFrame minor76/76-wotlk.2-RC1.
 
 Upstream documentation and original author/license notices follow.
 

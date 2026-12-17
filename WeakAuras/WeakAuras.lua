@@ -2991,7 +2991,7 @@ function Private.UpdateSoundIcon(data)
   end
 
   -- tts
-  if WeakAuras.IsAwesomeEnabled() ~= 2 then
+  if not WeakAuras.HasTextToSpeechAPI() then
     Private.AuraWarnings.UpdateWarning(data.uid, "tts_action")
     Private.AuraWarnings.UpdateWarning(data.uid, "tts_condition")
     return
@@ -3535,17 +3535,17 @@ function Private.HandleChatAction(message_type, message, message_dest, message_d
   if(message_type == "PRINT") then
     DEFAULT_CHAT_FRAME:AddMessage(message, r or 1, g or 1, b or 1);
   elseif message_type == "TTS" then
-    if WeakAuras.IsAwesomeEnabled() == 2 then
+    if WeakAuras.HasTextToSpeechAPI() then
       if not Private.SquelchingActions(region.uid) then
         pcall(function()
-        local voice = C_TTSSettings and C_TTSSettings.GetSpeechVoiceID()
+        local voice = type(C_TTSSettings) == "table" and type(C_TTSSettings.GetSpeechVoiceID) == "function" and C_TTSSettings.GetSpeechVoiceID()
         if not voice then return end
           C_VoiceChat.SpeakText(
             voice,
             message,
             1,
-            C_TTSSettings and C_TTSSettings.GetSpeechRate() or 0,
-            C_TTSSettings and C_TTSSettings.GetSpeechVolume() or 100
+            type(C_TTSSettings.GetSpeechRate) == "function" and C_TTSSettings.GetSpeechRate() or 0,
+            type(C_TTSSettings.GetSpeechVolume) == "function" and C_TTSSettings.GetSpeechVolume() or 100
           );
         end)
       end
@@ -3759,7 +3759,7 @@ function Private.HandleGlowAction(actions, region)
     elseif actions.glow_frame_type == "UNITFRAME" and region.state.unit then
       glow_frame = WeakAuras.GetUnitFrame(region.state.unit)
       should_glow_frame = true
-    elseif actions.glow_frame_type == "NAMEPLATE" and WeakAuras.IsAwesomeEnabled() and region.state.unit then
+    elseif actions.glow_frame_type == "NAMEPLATE" and WeakAuras.HasNamePlateAPI() and region.state.unit then
       glow_frame = WeakAuras.GetUnitNameplate(region.state.unit)
       should_glow_frame = true
     elseif actions.glow_frame_type == "PARENTFRAME" then
@@ -5977,7 +5977,7 @@ local function GetAnchorFrame(data, region, parent)
       Private.ensurePRDFrame()
       personalRessourceDisplayFrame:anchorFrame(id, anchorFrameType)
       return personalRessourceDisplayFrame
-    elseif not WeakAuras.IsAwesomeEnabled() then
+    elseif not WeakAuras.HasNamePlateAPI() then
       return WeakAuras.HiddenFrames
     end
   end
@@ -6056,7 +6056,7 @@ function Private.AnchorFrame(data, region, parent, force)
     if (data.anchorFrameParent or data.anchorFrameParent == nil
         or data.anchorFrameType == "SCREEN" or data.anchorFrameType == "UIPARENT" or data.anchorFrameType == "MOUSE"
         or (data.anchorFrameType == "NAMEPLATE"
-            and not WeakAuras.IsAwesomeEnabled())) then
+            and not WeakAuras.HasNamePlateAPI())) then
       local ok, err = pcall(region.SetParent, region, anchorParent);
       if not ok then
         Private.GetErrorHandlerId(data.id, L["Anchoring"])(err)
