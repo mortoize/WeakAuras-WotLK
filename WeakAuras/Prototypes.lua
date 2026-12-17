@@ -8581,6 +8581,13 @@ Private.event_prototypes = {
       local ret = [=[
           local unit = %q;
           local min, max = WeakAuras.GetRange(unit, true);
+          local nativeDistanceData;
+          if type(WeakAuras.GetWrathDisplayDistance) == "function" then
+            nativeDistanceData = WeakAuras.GetWrathDisplayDistance(unit);
+          end
+          local nativeDistance = nativeDistanceData and nativeDistanceData.distance3D;
+          local nativeDistanceKind = nativeDistanceData and nativeDistanceData.kind;
+          local nativeDistanceSampleTime = nativeDistanceData and nativeDistanceData.sampleTime;
           min = min or 0;
           max = max or 999;
           local triggerResult = true;
@@ -8597,6 +8604,33 @@ Private.event_prototypes = {
     end,
     statesParameter = "one",
     args = {
+      {
+        hidden = true,
+        name = "nativeDistance",
+        type = "number",
+        init = "nativeDistance",
+        store = true,
+        test = "true",
+        noProgressSource = true
+      },
+      {
+        hidden = true,
+        name = "nativeDistanceKind",
+        type = "string",
+        init = "nativeDistanceKind",
+        store = true,
+        test = "true",
+        noProgressSource = true
+      },
+      {
+        hidden = true,
+        name = "nativeDistanceSampleTime",
+        type = "number",
+        init = "nativeDistanceSampleTime",
+        store = true,
+        test = "true",
+        noProgressSource = true
+      },
       {
         name = "note",
         type = "description",

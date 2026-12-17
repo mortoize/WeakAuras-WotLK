@@ -2,8 +2,8 @@
   "schema": 1,
   "addon": "WeakAuras-WotLK",
   "repository": "mortoize/WeakAuras-WotLK",
-  "version": "2026.12.17-Mortoize-RC1",
-  "asset": "WeakAuras-WotLK-2026.12.17-Mortoize-RC1.zip",
+  "version": "2026.12.17-Mortoize-RC2",
+  "asset": "WeakAuras-WotLK-2026.12.17-Mortoize-RC2.zip",
   "roots": [
     "WeakAuras",
     "WeakAurasArchive",
@@ -896,7 +896,7 @@
     "WeakAuras/Libs/LibGetFrame-1.0/CallbackHandler-1.0/CallbackHandler-1.0.xml": "9310765c5310a395652e60a04f378e836785deb6f0b7181a448c74751d6f0185",
     "WeakAuras/Libs/LibGetFrame-1.0/LibStub/LibStub.lua": "f378dd3e36f8c6cf6e72bdb79a41171649f59b07d6489ff3e7dab94403a2e9b1"
   },
-  "build_stamp": "2026.12.17-Mortoize-RC1",
+  "build_stamp": "2026.12.17-Mortoize-RC2",
   "build_time_files": [
     "WeakAuras/Init.lua",
     "WeakAuras/Libs/Archivist/Archivist.lua"
@@ -923,6 +923,7 @@
     "Development/test_upstream_models.py",
     "Development/test_wrath_aura_review.py",
     "Development/test_wrath_timer_review.py",
-    "Development/test_wrath_cleu_review.py"
+    "Development/test_wrath_cleu_review.py",
+    "Development/test_wrath_distance.py"
   ]
 }

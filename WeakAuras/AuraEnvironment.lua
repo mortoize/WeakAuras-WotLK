@@ -16,6 +16,14 @@ end
 function WeakAuras.GetWrathTargetDirection()
   return Private.GetWrathTargetDirection()
 end
+
+function WeakAuras.GetWrathUnitDistance(unit)
+  return Private.GetWrathUnitDistance(unit)
+end
+
+function WeakAuras.GetWrathDisplayDistance(unit)
+  return Private.GetWrathDisplayDistance(unit)
+end
 local L = WeakAuras.L
 
 local LibSerialize = LibStub("LibSerialize")

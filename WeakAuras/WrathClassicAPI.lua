@@ -293,6 +293,178 @@ local function stablePosition(before, after)
   return x * x + y * y + z * z <= 0.0001
 end
 
+local function knownPresence(value)
+  return value == true or finite(value) and value > 0
+end
+
+local function distanceIdentity(unit)
+  if type(UnitGUID) ~= "function" or type(UnitExists) ~= "function" or type(UnitIsVisible) ~= "function" then
+    return nil, "IDENTITY_UNAVAILABLE"
+  end
+  if not knownPresence(UnitExists("player")) or not knownPresence(UnitExists(unit)) then
+    return nil, "NO_UNIT"
+  end
+  if not knownPresence(UnitIsVisible("player")) or not knownPresence(UnitIsVisible(unit)) then
+    return nil, "NOT_VISIBLE"
+  end
+  local player, other = UnitGUID("player"), UnitGUID(unit)
+  if not nonempty(player) or not nonempty(other) then
+    return nil, "IDENTITY_UNAVAILABLE"
+  end
+  return { player = player, other = other }
+end
+
+local function readUnitDistance(unit)
+  if type(unit) ~= "string" or unit == "" then return nil, "INVALID_UNIT" end
+  if type(UnitPosition) ~= "function" or type(GetTime) ~= "function" then
+    return nil, "UNSUPPORTED"
+  end
+  local before, reason = distanceIdentity(unit)
+  if not before then return nil, reason end
+  local started = GetTime()
+  local player, other = position("player"), position(unit)
+  if not finite(started) or not player or not other then
+    return nil, "POSITION_UNAVAILABLE"
+  end
+  if player[4] ~= other[4] then return nil, "DIFFERENT_MAP" end
+  local playerAfter, otherAfter = position("player"), position(unit)
+  local after = distanceIdentity(unit)
+  local finished = GetTime()
+  if not after or before.player ~= after.player or before.other ~= after.other then
+    return nil, "UNIT_CHANGED"
+  end
+  if not stablePosition(player, playerAfter) or not stablePosition(other, otherAfter)
+    or not finite(finished) or finished < started or finished - started > 0.3 then
+    return nil, "UNSTABLE_SNAPSHOT"
+  end
+  local x, y, z = other[1] - player[1], other[2] - player[2], other[3] - player[3]
+  local squared2D = x * x + y * y
+  local squared3D = squared2D + z * z
+  if not finite(squared2D) or not finite(squared3D) then
+    return nil, "POSITION_UNAVAILABLE"
+  end
+  return {
+    distance2D = sqrt(squared2D),
+    distance3D = sqrt(squared3D),
+    sampleTime = finished,
+    kind = "unitCenter",
+  }, "OK"
+end
+
+-- Arbitrary visible units, including friendly/group units and self. No facing,
+-- spell/range checker or active scan is involved. Zero is a valid center
+-- distance. This does not replace LibRangeCheck's hitbox/spell-range bounds.
+-- The record deliberately exposes no unit token, GUID, map or coordinates.
+function Private.GetWrathUnitDistance(unit)
+  local ok, value, reason = pcall(readUnitDistance, unit)
+  if not ok then return nil, "API_ERROR" end
+  return value, reason
+end
+
+local displayDistances, displayCount, displaySerial, displayClock = {}, 0, 0
+local displayPosition, displayGUID, displayExists, displayVisible, displayTime, displayReader
+
+local function clearDisplayDistances()
+  if displayCount ~= 0 then displayDistances = {} end
+  displayCount, displayClock = 0, nil
+end
+
+local function sameDistanceReaders()
+  return displayPosition == UnitPosition and displayGUID == UnitGUID
+    and displayExists == UnitExists and displayVisible == UnitIsVisible
+    and displayTime == GetTime and displayReader == Private.GetWrathUnitDistance
+end
+
+local function updateDistanceReaders()
+  if not sameDistanceReaders() then
+    clearDisplayDistances()
+    displayPosition, displayGUID, displayExists, displayVisible, displayTime, displayReader =
+      UnitPosition, UnitGUID, UnitExists, UnitIsVisible, GetTime, Private.GetWrathUnitDistance
+  end
+end
+
+local function removeDisplayDistance(unit)
+  if displayDistances[unit] then
+    displayDistances[unit] = nil
+    displayCount = displayCount - 1
+  end
+end
+
+local function copyDistance(value)
+  return { distance2D = value.distance2D, distance3D = value.distance3D,
+    sampleTime = value.sampleTime, kind = value.kind }
+end
+
+local function readDisplayDistance(unit)
+  if type(unit) ~= "string" or unit == "" then return nil, "INVALID_UNIT" end
+  updateDistanceReaders()
+  if type(displayPosition) ~= "function" or type(displayTime) ~= "function" or type(displayReader) ~= "function" then
+    clearDisplayDistances()
+    return nil, "UNSUPPORTED"
+  end
+  local started = GetTime()
+  if not finite(started) or displayClock and started < displayClock then
+    clearDisplayDistances()
+    return nil, "UNSTABLE_SNAPSHOT"
+  end
+  local before, reason = distanceIdentity(unit)
+  if not before then removeDisplayDistance(unit); return nil, reason end
+  local now = GetTime()
+  if not finite(now) or now < started or now - started > 0.3 or not sameDistanceReaders() then
+    clearDisplayDistances()
+    return nil, "UNSTABLE_SNAPSHOT"
+  end
+  displayClock = now
+  local cached = displayDistances[unit]
+  if cached and cached.player == before.player and cached.other == before.other
+    and now >= cached.value.sampleTime and now - cached.value.sampleTime < 0.1 then
+    displaySerial = displaySerial + 1
+    cached.used = displaySerial
+    return copyDistance(cached.value), "OK"
+  end
+  removeDisplayDistance(unit)
+  local value
+  value, reason = Private.GetWrathUnitDistance(unit)
+  if value == nil then return nil, reason end
+  local after = distanceIdentity(unit)
+  local finished = GetTime()
+  if not after or before.player ~= after.player or before.other ~= after.other then
+    return nil, "UNIT_CHANGED"
+  end
+  if not finite(finished) or finished < now or finished - started > 0.3 or not sameDistanceReaders() then
+    clearDisplayDistances()
+    return nil, "UNSTABLE_SNAPSHOT"
+  end
+  displayClock = finished
+  if type(value) ~= "table" or value.kind ~= "unitCenter" or not finite(value.distance2D)
+    or value.distance2D < 0 or not finite(value.distance3D) or value.distance3D < value.distance2D
+    or not finite(value.sampleTime) or value.sampleTime > finished or finished - value.sampleTime >= 0.1 then
+    return nil, "UNSTABLE_SNAPSHOT"
+  end
+  if displayCount >= 64 then
+    local oldest, serial
+    for token, entry in pairs(displayDistances) do
+      if not serial or entry.used < serial then oldest, serial = token, entry.used end
+    end
+    removeDisplayDistance(oldest)
+  end
+  displaySerial = displaySerial + 1
+  displayDistances[unit] = { player = before.player, other = before.other,
+    value = copyDistance(value), used = displaySerial }
+  displayCount = displayCount + 1
+  return copyDistance(value), "OK"
+end
+
+-- Display-only, demand-driven cache: at most 64 unit tokens and less than 0.1s
+-- reuse. GUID, visibility, existence and reader identities are checked on each
+-- access. No event/frame/timer or active scan is installed. Unknown is never a
+-- false/zero distance; callers receive their own copy of the relative record.
+function Private.GetWrathDisplayDistance(unit)
+  local ok, value, reason = pcall(readDisplayDistance, unit)
+  if not ok then clearDisplayDistances(); return nil, "API_ERROR" end
+  return value, reason
+end
+
 local directions = { "FRONT", "FRONT_LEFT", "LEFT", "BACK_LEFT", "BACK", "BACK_RIGHT", "RIGHT", "FRONT_RIGHT" }
 local function readDirection()
   if type(UnitPosition) ~= "function" or type(GetPlayerFacing) ~= "function" or type(GetTime) ~= "function" then

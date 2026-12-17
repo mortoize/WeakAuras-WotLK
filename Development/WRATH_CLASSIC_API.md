@@ -83,3 +83,14 @@ all23 real import-codec roundtrips and its actual Attack Indicator integration.
 
 The feature includes upstream72591b1 (Model X/Y/Z order) through a normal merge.
 Original upstream authors, licenses and frozen embedded library bytes remain.
+
+## Precise numeric display distance
+
+GetWrathUnitDistance(unit) is a protected, uncached unit-center geometry read,
+independent of player facing or attackability. Zero/self/friendly units are valid.
+GetWrathDisplayDistance(unit) uses a passive 0.1s/64-key display cache with GUID,
+visibility, API identity and clock guards. It returns fresh copies, no raw IDs.
+The Range Check state exposes additive nativeDistance, nativeDistanceKind and
+nativeDistanceSampleTime fields. Original min/max hitbox intervals, range
+thresholds and CheckRange conditions keep their existing meaning. Numeric aura
+displays can use the native value while retaining their original color rules.
