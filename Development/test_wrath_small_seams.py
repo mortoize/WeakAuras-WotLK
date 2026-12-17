@@ -10,6 +10,7 @@ import unittest
 
 import wrath_cleu_fixture as cleu
 import test_wrath_capabilities as caps
+from test_generated_trigger_environment import load_builtin_loader
 
 ROOT = Path(os.environ.get("WA_TEST_ROOT", Path(__file__).resolve().parents[1]))
 
@@ -149,7 +150,7 @@ class Cases:
     def test_item_generated_consumers_use_internal_projection_only(self):
         source = (ROOT / "WeakAuras/Prototypes.lua").read_text("utf-8-sig")
         self.assertIn("Private.ExecEnv.GetItemInfo11 = Private.GetItemInfo11", source)
-        self.assertEqual(source.count("local name, itemLink = ExecEnv.GetItemInfo11("), 3)
+        self.assertEqual(source.count("local name, itemLink = Private.ExecEnv.GetItemInfo11("), 3)
         self.assertNotIn("GetSpellInfo = Private.", source)
 
     def test_counterexample_addon_second_result_loses_loading_guard(self):
@@ -263,16 +264,17 @@ class Cases:
         end = source.index('\n    args = {', start)
         function = source[start:end].strip().removesuffix(',').removeprefix('init = ')
         self.vm.execute('Build=' + function)
+        load_builtin_loader(self.vm)
         self.check("""
         Private.ExecEnv.GetItemInfo11=Private.GetItemInfo11
         GetItemCount=function(item,bank,charges)assert(item=='Item'and bank==true and charges==true);return 7 end
         C_Item={GetItemInfo=function()return GetItemInfo(1)end}
         local body=Build({itemName=1,use_includeBank=true,use_includeCharges=true})
-        local generated=assert(loadstring('local ExecEnv=Private.ExecEnv; '..body..'\\nreturn count,itemId,itemName'))
+        local generated=assert(Private.LoadFunction('return function() '..body..'\\nreturn count,itemId,itemName end'))
         local count,id,name=generated();assert(count==7 and id==1 and name=='Item')
         GetItemCount=function(item,bank,charges)assert(item==1 and bank==nil and charges==nil);return 8 end
         body=Build({itemName=1,use_exact_itemName=true})
-        assert(assert(loadstring('local ExecEnv=Private.ExecEnv; '..body..'\\nreturn count'))()==8)
+        assert(assert(Private.LoadFunction('return function() '..body..'\\nreturn count end'))()==8)
         """)
 
     def test_actual_reputation_expands_reads_and_restores_header_order(self):

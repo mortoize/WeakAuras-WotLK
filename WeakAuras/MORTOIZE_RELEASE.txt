@@ -1,4 +1,4 @@
-WeakAuras-WotLK 2026.12.17-Mortoize-RC6
+WeakAuras-WotLK 2026.12.17-Mortoize-RC7
 
 Közös LibMortoizeWrathAPI-1.0 API1/minor2, rögzített öt payload/SHA/licenc-forrás. A CLEU consumer-előszűrés a nyers teljes supplied fejlécből kerül az adapter elé; a teljes payload/nil-arity, érdeklődő filterek, spell PARRY és profile cleanup megmarad.
 
@@ -9,3 +9,5 @@ A friss aura/DoT-lekérdezés és raw-DEFLATE írás külön session opt-in pilo
 Nincs automatikus benchmark, új közös állandó cache/frame/timer vagy játékművelet. A meglévő aura/GUID/alias/clone/tooltip, geometria, timer ABI, pool/nameplate/TTS javítások és upstream Model XYZ fix megmaradnak. Frozen vendor források a külön minor2 pin kivételével változatlanok. Natív render/combat/raid/terhelés külön kapu; nincs natív CPU/FPS állítás.
 
 Ellenőrzött saját feature jelölt; nem publikált Release vagy telepítés.
+
+RC7: generated item/cooldown/count and CLEU icon triggers use Private.ExecEnv in the built-in sandbox. No aura reimport required for this engine fix.

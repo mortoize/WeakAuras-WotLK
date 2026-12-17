@@ -9,4 +9,4 @@
 ## SavedVariables: WeakAurasArchive
 ## Dependencies: WeakAuras
 
-## X-Mortoize-Release: 2026.12.17-Mortoize-RC6
+## X-Mortoize-Release: 2026.12.17-Mortoize-RC7

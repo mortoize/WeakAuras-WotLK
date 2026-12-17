@@ -1,4 +1,8 @@
-# WeakAuras-WotLK 2026.12.17-Mortoize-RC6
+# WeakAuras-WotLK 2026.12.17-Mortoize-RC7
+
+Javítva a generált item-cooldown, item-ready, item-count és Combat Log ikon triggerek belső helperelérése. A hiányzó Private. előtag az importelőnézetben és a normál triggerfutáskor is ExecEnv=nil hibát okozott (például Warlock: CD: Demonic Soulstone). Az Item Count megjelenítési neve is ugyanazt a védett metadata-adaptert használja, így jogos natív cache miss után nem indít extra legacy lekérdezést.
+
+Új regresszió: a tényleges prototípusok és ConstructFunction fordító kódját a tényleges beépített WA sandbox és function cache futtatja, mesterséges ExecEnv alias nélkül. Lua5.1/LuaJIT; OPTIONS és normál esemény, native/legacy/partial/fault/cache-miss/recovery, idegen globális ExecEnv és Spell nélküli SWING ág. Az aurák UID-je, importja és custom kódja nem változott; ehhez a motorjavításhoz új auraexport nem szükséges.
 
 Közös LibMortoizeWrathAPI-1.0 API1/minor2, rögzített öt payload/SHA/licenc-forrás. A CLEU consumer-előszűrés a nyers teljes supplied fejlécből kerül az adapter elé; a teljes payload/nil-arity, érdeklődő filterek, spell PARRY és profile cleanup megmarad.
 

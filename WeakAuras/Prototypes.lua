@@ -3905,7 +3905,7 @@ Private.event_prototypes = {
       {
         hidden = true,
         name = "icon",
-        init = "(spellId and ExecEnv.GetSpellTexture(spellId)) or 'Interface\\\\Icons\\\\INV_Misc_QuestionMark'",
+        init = "(spellId and Private.ExecEnv.GetSpellTexture(spellId)) or 'Interface\\\\Icons\\\\INV_Misc_QuestionMark'",
         store = true,
         test = "true"
       },
@@ -4523,7 +4523,7 @@ Private.event_prototypes = {
       local itemName = type(trigger.itemName) == "number" and trigger.itemName or string.format("%q", trigger.itemName or "0")
       local ret = [=[
         local itemname = %s;
-        local name, itemLink = ExecEnv.GetItemInfo11(itemname or 0)
+        local name, itemLink = Private.ExecEnv.GetItemInfo11(itemname or 0)
         name = name or "Invalid"
         local itemId = tonumber(itemname) or (itemLink and tonumber(itemLink:match("item:(%%d+)")))
         local icon = GetItemIcon(itemname) or ""
@@ -4912,7 +4912,7 @@ Private.event_prototypes = {
     init = function(trigger)
       local ret = [[
         local itemName = %s
-        local name, itemLink = ExecEnv.GetItemInfo11(itemName)
+        local name, itemLink = Private.ExecEnv.GetItemInfo11(itemName)
         name = name or "Invalid"
         local itemId = tonumber(itemName) or (itemLink and tonumber(itemLink:match("item:(%%d+)")))
         local icon = GetItemIcon(itemName) or ""
@@ -5801,7 +5801,7 @@ Private.event_prototypes = {
       local ret = [[
         local itemName = %s
         local exactSpellMatch = %s
-        local name, itemLink = ExecEnv.GetItemInfo11(itemName)
+        local name, itemLink = Private.ExecEnv.GetItemInfo11(itemName)
         local itemId = tonumber(itemName) or (itemLink and tonumber(itemLink:match("item:(%%d+)")))
         if not exactSpellMatch and tonumber(itemName) then
           itemName = name or itemName
@@ -5904,7 +5904,7 @@ Private.event_prototypes = {
       },
       {
         name = "name",
-        init = "itemName and itemName ~= '' and GetItemInfo(itemName) or itemName",
+        init = "itemName and itemName ~= '' and Private.ExecEnv.GetItemInfo11(itemName) or itemName",
         hidden = true,
         store = true,
         test = "true"
