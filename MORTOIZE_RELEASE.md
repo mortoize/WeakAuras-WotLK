@@ -12,4 +12,4 @@ A friss aura/DoT-lekérdezés és raw-DEFLATE írás külön session opt-in pilo
 
 Nincs automatikus benchmark, új közös állandó cache/frame/timer vagy játékművelet. A meglévő aura/GUID/alias/clone/tooltip, geometria, timer ABI, pool/nameplate/TTS javítások és upstream Model XYZ fix megmaradnak. Frozen vendor források a külön minor2 pin kivételével változatlanok. Natív render/combat/raid/terhelés külön kapu; nincs natív CPU/FPS állítás.
 
-Ellenőrzött saját feature jelölt; nem publikált Release vagy telepítés.
+Saját fork RC motorjavítása. A kiadás és a játékba telepítés külön művelet; natív játékbeli, raid- és teljesítményelfogadást az offline tesztek nem igazolnak.
