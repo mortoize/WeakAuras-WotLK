@@ -35,6 +35,8 @@ ignore = {
 	"512", -- loop is executed at most once (Retail function)
 }
 globals = {
+	"C_AddOns",
+	"C_EncodingUtil",
 	"_G",
 	"bit",
 	"Constants",

@@ -24,7 +24,7 @@ class Cases:
 
     def test_pinned_vendor_bytes_and_actual_toc_positive_control(self):
         lock = json.loads((DEVELOPMENT / "wrath-helper-lock.json").read_text("utf-8"))
-        self.assertEqual(lock["commit"], "8a270fff4c4d6d269be722edecc1dfe3570c288d")
+        self.assertEqual(lock["commit"], "15905be1be891756861607235b7cf7ac5bd936b6")
         for name, digest in lock["files"].items():
             self.assertEqual(hashlib.sha256((ROOT / PREFIX / name).read_bytes()).hexdigest(), digest)
         files = capability_fixture.toc_files()
@@ -34,14 +34,14 @@ class Cases:
         self.assertLess(files.index(helper), files.index("WeakAuras/Init.lua"))
         self.assertLess(files.index("WeakAuras/Init.lua"), files.index("WeakAuras/WrathClassicAPI.lua"))
         vm = capability_fixture.machine(self.engine)
-        chosen = {"WeakAuras/Compatibility.lua", "WeakAuras/Pools.lua",
+        chosen = {"WeakAuras/Compatibility.lua", "WeakAuras/WrathCompat.lua", "WeakAuras/Pools.lua",
                   "WeakAuras/Libs/LibStub/LibStub.lua", stub, helper,
                   "WeakAuras/Init.lua", "WeakAuras/WrathClassicAPI.lua"}
         for path in files:
             if path in chosen:
                 capability_fixture.load(vm, path)
         vm.execute("""
-        local lib=LibStub('LibMortoizeWrathAPI-1.0');assert(lib.API_VERSION==1 and lib.MINOR>=1)
+        local lib=LibStub('LibMortoizeWrathAPI-1.0');assert(lib.API_VERSION==1 and lib.MINOR>=2)
         local method=lib.GetCombatLogEventInfo;local calls=0
         lib.GetCombatLogEventInfo=function(self,...)calls=calls+1;return method(self,...)end
         CombatLogGetCurrentEventInfo=function()return 1,'UNIT_DIED',false,'P','Source',0,0,'T','Target',0,0 end
@@ -88,7 +88,8 @@ class Cases:
     def test_throw_empty_wrong_arity_or_payload_library_cannot_corrupt_ingress(self):
         for method in ["function()error('private helper error')end", "function()end",
                        "function()return 17 end", "function(self,...)return select(2,...)end",
-                       "function(self,...)local a=Pack(...);a[a.n]=17;return unpack(a,1,a.n)end"]:
+                       "function(self,...)local a=Pack(...);a[a.n]=17;return unpack(a,1,a.n)end",
+                       "function(self,...)local a=Pack(...);a[9]=99999;return unpack(a,1,a.n)end"]:
             self.setUp()
             self.check("local lib=LibStub('LibMortoizeWrathAPI-1.0');lib.GetCombatLogEventInfo=" + method + """
             local a=Test.Legacy('SPELL_DAMAGE',133,'Spell',4,125,nil,false,nil)
@@ -124,7 +125,7 @@ class Cases:
         LibStub=saved;Test.Add('a','SPELL_DAMAGE');Test.Ingress(a);assert(Test.calls==1)
         local lib=LibStub('LibMortoizeWrathAPI-1.0');local old=lib.GetCombatLogEventInfo;local upgraded=0
         lib.GetCombatLogEventInfo=function(self,...)upgraded=upgraded+1;return old(self,...)end
-        LibStub.minors['LibMortoizeWrathAPI-1.0']=2
+        LibStub.minors['LibMortoizeWrathAPI-1.0']=3
         Test.Ingress(a);assert(upgraded==1 and Test.calls==2 and Test.State('a').count==2)
         """)
 

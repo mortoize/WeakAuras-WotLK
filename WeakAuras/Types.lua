@@ -1769,6 +1769,8 @@ Private.GetDiscoveredCurrenciesHeaders  = function()
 end
 
 Private.ExecEnv.GetFactionDataByIndex = function(index)
+  local native = Private.GetNativeFactionData(index)
+  if native then return native end
   local name, description, standingID, barMin, barMax, barValue, atWarWith, canToggleAtWar, isHeader, isCollapsed, hasRep, isWatched, isChild = GetFactionInfo(index)
   return {
     factionID = name and Private.faction_to_id[name] or 0,

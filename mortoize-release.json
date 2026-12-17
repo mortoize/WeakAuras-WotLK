@@ -2,8 +2,8 @@
   "schema": 1,
   "addon": "WeakAuras-WotLK",
   "repository": "mortoize/WeakAuras-WotLK",
-  "version": "2026.12.17-Mortoize-RC3",
-  "asset": "WeakAuras-WotLK-2026.12.17-Mortoize-RC3.zip",
+  "version": "2026.12.17-Mortoize-RC5",
+  "asset": "WeakAuras-WotLK-2026.12.17-Mortoize-RC5.zip",
   "roots": [
     "WeakAuras",
     "WeakAurasArchive",
@@ -94,6 +94,11 @@
     "WeakAuras/Libs/LibHealComm-4.0/LibHealComm-4.0.xml",
     "WeakAuras/Libs/LibHealComm-4.0/libs/CallbackHandler-1.0/CallbackHandler-1.0.lua",
     "WeakAuras/Libs/LibHealComm-4.0/libs/LibStub/LibStub.lua",
+    "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LICENSE",
+    "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LibMortoizeWrathAPI-1.0.lua",
+    "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LibMortoizeWrathAPI-1.0.xml",
+    "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LibStub/LibStub.lua",
+    "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/THIRD_PARTY.json",
     "WeakAuras/Libs/LibRangeCheck-2.0/LibRangeCheck-2.0.lua",
     "WeakAuras/Libs/LibResComm-1.0/LibResComm-1.0.lua",
     "WeakAuras/Libs/LibResComm-1.0/LibResComm-1.0.xml",
@@ -640,6 +645,7 @@
     "WeakAuras/WeakAuras.lua",
     "WeakAuras/WeakAuras.toc",
     "WeakAuras/WrathClassicAPI.lua",
+    "WeakAuras/WrathCompat.lua",
     "WeakAuras/embeds.xml",
     "WeakAuras/locales.xml",
     "WeakAurasArchive/WeakAurasArchive.toc",
@@ -862,12 +868,7 @@
     "WeakAurasTemplates/TriggerTemplates.lua",
     "WeakAurasTemplates/TriggerTemplatesDataWrath.lua",
     "WeakAurasTemplates/WeakAurasTemplates.toc",
-    "WeakAurasTemplates/locales.xml",
-    "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LibMortoizeWrathAPI-1.0.lua",
-    "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LibMortoizeWrathAPI-1.0.xml",
-    "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LICENSE",
-    "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/THIRD_PARTY.json",
-    "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LibStub/LibStub.lua"
+    "WeakAurasTemplates/locales.xml"
   ],
   "tests": [
     ".github/scripts/tests/test-startup.lua",
@@ -900,13 +901,13 @@
     "WeakAuras/Libs/LibGetFrame-1.0/CallbackHandler-1.0/CallbackHandler-1.0.lua": "0523dc573c6cb4897e41bc44ab71d3c1a4f1b2745cf4262a2df1b4480d012faa",
     "WeakAuras/Libs/LibGetFrame-1.0/CallbackHandler-1.0/CallbackHandler-1.0.xml": "9310765c5310a395652e60a04f378e836785deb6f0b7181a448c74751d6f0185",
     "WeakAuras/Libs/LibGetFrame-1.0/LibStub/LibStub.lua": "f378dd3e36f8c6cf6e72bdb79a41171649f59b07d6489ff3e7dab94403a2e9b1",
-    "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LibMortoizeWrathAPI-1.0.lua": "c133839ed8032568e9510b5a7ce865e113de8a2c133097f0f5eb11c032be57f2",
+    "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LibMortoizeWrathAPI-1.0.lua": "644c9224fb6f1049dc90e589ce4cdd7308cc35b61094773fc4fb609dbf4f8fa3",
     "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LibMortoizeWrathAPI-1.0.xml": "6cbe017d3703ace2ac2eb3ab2b5125784cc4f92b2273453cabd6c2754951fd7f",
     "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LICENSE": "2696b17f6f9979490acbec65b3536f7c19c627a6c4181713cf70e8adb3276100",
     "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/THIRD_PARTY.json": "1fbcb38d676d7bbbb9d9758fe1754e8c20d6bc0b42a4ec7e55f465efeb7f10cf",
     "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LibStub/LibStub.lua": "f378dd3e36f8c6cf6e72bdb79a41171649f59b07d6489ff3e7dab94403a2e9b1"
   },
-  "build_stamp": "2026.12.17-Mortoize-RC3",
+  "build_stamp": "2026.12.17-Mortoize-RC5",
   "build_time_files": [
     "WeakAuras/Init.lua",
     "WeakAuras/Libs/Archivist/Archivist.lua"
@@ -936,23 +937,26 @@
     "Development/test_wrath_cleu_review.py",
     "Development/test_wrath_distance.py",
     "Development/test_wrath_capabilities.py",
-    "Development/test_wrath_shared_helper.py"
+    "Development/test_wrath_shared_helper.py",
+    "Development/test_wrath_small_seams.py",
+    "Development/test_wrath_snapshot.py",
+    "Development/test_wrath_deflate.py"
   ],
   "wrath_helper_source": {
     "schemaVersion": 1,
     "library": "LibMortoizeWrathAPI-1.0",
     "repository": "mortoize/LibMortoizeWrathAPI-1.0",
-    "commit": "8a270fff4c4d6d269be722edecc1dfe3570c288d",
-    "version": "0.1.0-RC1",
+    "commit": "15905be1be891756861607235b7cf7ac5bd936b6",
+    "version": "0.2.0-RC1",
     "apiVersion": 1,
-    "libStubMinor": 1,
+    "libStubMinor": 2,
     "prefix": "WeakAuras/Libs/LibMortoizeWrathAPI-1.0",
     "files": {
-      "LibMortoizeWrathAPI-1.0.lua": "c133839ed8032568e9510b5a7ce865e113de8a2c133097f0f5eb11c032be57f2",
-      "LibMortoizeWrathAPI-1.0.xml": "6cbe017d3703ace2ac2eb3ab2b5125784cc4f92b2273453cabd6c2754951fd7f",
       "LICENSE": "2696b17f6f9979490acbec65b3536f7c19c627a6c4181713cf70e8adb3276100",
-      "THIRD_PARTY.json": "1fbcb38d676d7bbbb9d9758fe1754e8c20d6bc0b42a4ec7e55f465efeb7f10cf",
-      "LibStub/LibStub.lua": "f378dd3e36f8c6cf6e72bdb79a41171649f59b07d6489ff3e7dab94403a2e9b1"
+      "LibMortoizeWrathAPI-1.0.lua": "644c9224fb6f1049dc90e589ce4cdd7308cc35b61094773fc4fb609dbf4f8fa3",
+      "LibMortoizeWrathAPI-1.0.xml": "6cbe017d3703ace2ac2eb3ab2b5125784cc4f92b2273453cabd6c2754951fd7f",
+      "LibStub/LibStub.lua": "f378dd3e36f8c6cf6e72bdb79a41171649f59b07d6489ff3e7dab94403a2e9b1",
+      "THIRD_PARTY.json": "1fbcb38d676d7bbbb9d9758fe1754e8c20d6bc0b42a4ec7e55f465efeb7f10cf"
     }
   }
 }

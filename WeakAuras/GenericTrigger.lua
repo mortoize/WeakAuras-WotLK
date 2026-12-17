@@ -1260,7 +1260,14 @@ function HandleEvent(frame, event, ...)
 
   if not(WeakAuras.IsPaused()) then
     if event == "COMBAT_LOG_EVENT_UNFILTERED" then
-      Private.ScanEvents(event, Private.GetCombatLogEventInfo(...));
+      -- Complete supplied callbacks already identify the interested subtype. Do
+      -- not capture/normalize a native payload which no loaded trigger uses.
+      local subevent = select(2, ...)
+      local interested = select("#", ...) < 8 or type(subevent) ~= "string"
+        or (loaded_events[event] and loaded_events[event][subevent])
+      if interested then
+        Private.ScanEvents(event, Private.GetCombatLogEventInfo(...));
+      end
     else
       Private.ScanEvents(event, ...);
     end
@@ -2409,7 +2416,13 @@ do
       swingTimerFrame:SetScript("OnEvent",
         function(_, event, ...)
           if event == "COMBAT_LOG_EVENT_UNFILTERED" then
-            swingTimerCLEUCheck(Private.GetCombatLogEventInfo(...))
+            local subevent, sourceGUID, _, _, destGUID = select(2, ...)
+            local interested = select("#", ...) < 8
+              or (sourceGUID == selfGUID and (subevent == "SPELL_EXTRA_ATTACKS" or subevent == "SWING_DAMAGE" or subevent == "SWING_MISSED"))
+              or (sourceGUID ~= selfGUID and destGUID == selfGUID and (select(9, ...) == "PARRY" or select(12, ...) == "PARRY"))
+            if interested then
+              swingTimerCLEUCheck(Private.GetCombatLogEventInfo(...))
+            end
           else
             swingTimerCheck(event, ...)
           end
@@ -4310,7 +4323,12 @@ do
       end
       Absorbs.Core.Frame:HookScript("OnEvent", function(_, event, ...)
         if event == "COMBAT_LOG_EVENT_UNFILTERED" then
-          scanHealAbsorbCombatLog(Private.GetCombatLogEventInfo(...))
+          local subevent = select(2, ...)
+          if select("#", ...) < 8 or subevent == "SPELL_AURA_APPLIED" or subevent == "SPELL_AURA_REFRESH"
+            or subevent == "SPELL_AURA_REMOVED" or subevent == "SPELL_HEAL" or subevent == "SPELL_PERIODIC_HEAL"
+          then
+            scanHealAbsorbCombatLog(Private.GetCombatLogEventInfo(...))
+          end
         end
       end)
     end

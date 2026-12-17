@@ -4218,10 +4218,15 @@ function BuffTrigger.HandleMultiEvent(frame, event, ...)
   local system = "bufftrigger2 - multi - " .. event
   Private.StartProfileSystem(system)
   if event == "COMBAT_LOG_EVENT_UNFILTERED" then
-    if Private.GetCombatLogEventInfo then
-      CombatLog(Private.GetCombatLogEventInfo(...))
-    else
-      CombatLog(...)
+    local subevent = select(2, ...)
+    if select("#", ...) < 8 or subevent == "SPELL_AURA_APPLIED" or subevent == "SPELL_AURA_REFRESH"
+      or subevent == "SPELL_AURA_APPLIED_DOSE" or subevent == "SPELL_AURA_REMOVED_DOSE" or subevent == "SPELL_AURA_REMOVED"
+    then
+      if Private.GetCombatLogEventInfo then
+        CombatLog(Private.GetCombatLogEventInfo(...))
+      else
+        CombatLog(...)
+      end
     end
   elseif event == "UNIT_TARGET" then
     TrackUid(...)

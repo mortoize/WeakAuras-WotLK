@@ -263,7 +263,7 @@ function TableToString(inTable, forChat)
     compressed = compressedTablesCache[serialized].compressed
     compressedTablesCache[serialized].lastAccess = time()
   else
-    compressed = LibDeflate:CompressDeflate(serialized, configForDeflate)
+    compressed = Private.CompressWrathDeflate(LibDeflate, serialized, configForDeflate)
     compressedTablesCache[serialized] = {
       compressed = compressed,
       lastAccess = time(),

@@ -3,6 +3,19 @@
 Write release notes under a heading that matches the tag version, for example `## 5.0.0`.
 Use <:WALurk:1341460510360604673> or when in June <:WALurkPride:1379014370197110916>
 
+## 2026.12.17-Mortoize-RC5
+
+- A natív Tick solid setter az inicializáló és condition/animation színíró útban is működik; actual constructor→modify→color→texture switch→release/reuse regresszióval. A helyi RC4 tesztcsomag megőrzött előzmény, ez a véglegesítendő új jelölt.
+- Actual generated Item Count és reputation header expand/read/restore fogyasztói ellenőrzés; extra aura-return arity és üres/teljes bytekészletű raw-DEFLATE ellenpéldák.
+
+## 2026.12.17-Mortoize-RC4
+
+- Közös helper API1/minor2: friss, ordered, owned aura-lekérdezés; a WA DoT-snapshot pilot külön session opt-in, alapértelmezésben legacy. Nincs új közös állandó cache vagy dispatcher.
+- CLEU consumer-előszűrés a teljes supplied fejlécből; érdektelen generic/multi/swing/heal-absorb eseményhez nincs natív payload-capture. A spell PARRY és a teljes payload/nil-arity megmarad.
+- Keskeny belső Spell/Item/Reputation/Addon-read adapterek és saját Tick SetColorTexture út; részleges/hibás API hű legacy fallbackkel. A publikus stock tuple-k, mentések és sandbox globálisok változatlanok.
+- Külön session opt-in raw-DEFLATE írópilot, peer-dekódolásos outputellenőrzéssel; a szerializáló, print/addon-channel kódolás és legacy importdekódoló megmarad. Nincs natív teljesítményígéret.
+- Minden WA01..WA27 auditdöntéshez konkrét végállapot; az eltérő timer/HSV/percent/ModelScene/event/wire szemantika megőrzött kivétel vagy dokumentált natív kapu.
+
 ## 2026.12.17-Mortoize-RC3
 
 - Beágyazott LibMortoizeWrathAPI-1.0 API1/minor1 és védett közös CLEU-belépő; a teljes legacy tuple/nil-arity megmarad. Native-only kontextus továbbra nem minősített, a korábbi jelölt minimumsémás elfogadása megszűnik.

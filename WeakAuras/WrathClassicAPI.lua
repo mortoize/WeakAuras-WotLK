@@ -47,8 +47,7 @@ local function combatLogLibrary()
     end
   end
   local library = sharedLibrary
-  if library and rawget(library, "API_VERSION") == 1
-    and type(rawget(library, "GetCombatLogEventInfo")) == "function" then
+  if library and rawget(library, "API_VERSION") == 1 then
     return library
   end
 end
@@ -57,7 +56,7 @@ function Private.GetCombatLogEventInfo(...)
   local count = select("#", ...)
   if count < 8 then return end
   local library = combatLogLibrary()
-  if library then
+  if library and type(rawget(library, "GetCombatLogEventInfo")) == "function" then
     local capability = rawget(library, "GetCapability")
     if type(capability) ~= "function" then return ... end
     local ok, status, provider = pcall(capability, library, "combatlog")
@@ -78,6 +77,78 @@ function Private.GetCombatLogEventInfo(...)
     end
   end
   return ...
+end
+
+-- Cast-time DoT snapshots are a separate session-only pilot. A native index
+-- reader still reconciles/copies every aura; fewer Lua calls are not evidence
+-- that this complete workload is faster. Persistent trigger caches stay separate.
+local auraSnapshotPilot = false
+function Private.SetWrathAuraSnapshotPilot(enabled)
+  if type(enabled) ~= "boolean" then return false end
+  auraSnapshotPilot = enabled
+  return true
+end
+
+function Private.IsWrathAuraSnapshotPilotEnabled()
+  return auraSnapshotPilot
+end
+
+local function present(value)
+  return value == true or type(value) == "number" and value > 0
+end
+
+local function captureAuraQueries(queries)
+  if not auraSnapshotPilot or type(queries) ~= "table" or #queries < 1 or #queries > 3 then return end
+  local library = combatLogLibrary()
+  local capture = library and rawget(library, "CaptureUnitAuras")
+  if type(capture) ~= "function" or type(UnitGUID) ~= "function" or type(UnitExists) ~= "function" or type(UnitIsVisible) ~= "function" then return end
+  local guid, exists, visible = UnitGUID, UnitExists, UnitIsVisible
+  local api = C_UnitAuras
+  local getter = type(api) == "table" and rawget(api, "GetAuraDataByIndex")
+  if type(getter) ~= "function" then return end
+  local before, result, requests = {}, {}, {}
+  for key in pairs(queries) do
+    if not positiveInteger(key) or key > #queries then return end
+  end
+  for index = 1, #queries do
+    local query = rawget(queries, index)
+    if type(query) ~= "table" or not nonempty(query.unit) or not positiveInteger(query.limit) or query.limit > 512
+      or (query.filter ~= "HELPFUL" and query.filter ~= "HARMFUL") then return end
+    local id = guid(query.unit)
+    if not nonempty(id) or not present(exists(query.unit)) or not present(visible(query.unit)) then return end
+    before[index] = id
+    requests[index] = {unit = query.unit, filter = query.filter, limit = query.limit}
+  end
+  for index, query in ipairs(requests) do
+    local status, snapshot = capture(library, query.unit, query.filter, query.limit)
+    if status ~= "ok" or type(snapshot) ~= "table" or snapshot.guid ~= before[index] or snapshot.provider ~= "native"
+      or snapshot.filter ~= query.filter or snapshot.limit ~= query.limit or type(snapshot.complete) ~= "boolean"
+      or not flag(snapshot.count) or snapshot.count < 0 or snapshot.count > query.limit or type(snapshot.records) ~= "table"
+    then return end
+    local records = {}
+    for i = 1, snapshot.count do
+      local row = rawget(snapshot.records, i)
+      if type(row) ~= "table" or not positiveInteger(rawget(row, "spellId"))
+        or not flag(rawget(row, "applications")) or row.applications < 0 then return end
+      records[i] = {spellId = row.spellId, applications = row.applications}
+    end
+    for key in pairs(snapshot.records) do
+      if not positiveInteger(key) or key > snapshot.count then return end
+    end
+    if not snapshot.complete and snapshot.count ~= query.limit then return end
+    result[index] = records
+  end
+  if UnitGUID ~= guid or UnitExists ~= exists or UnitIsVisible ~= visible or C_UnitAuras ~= api
+    or rawget(api, "GetAuraDataByIndex") ~= getter or rawget(library, "CaptureUnitAuras") ~= capture then return end
+  for index, query in ipairs(requests) do
+    if guid(query.unit) ~= before[index] or not present(exists(query.unit)) or not present(visible(query.unit)) then return end
+  end
+  return result
+end
+
+function Private.CaptureWrathAuraQueries(queries)
+  local ok, result = pcall(captureAuraQueries, queries)
+  if ok then return result end
 end
 
 local function yes(value)

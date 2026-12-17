@@ -1,8 +1,8 @@
 # Közös WrathAPI helper – első WA-integráció
 
-A `LibMortoizeWrathAPI-1.0` API1/minor1 a valódi CLEU-callback normalizálását és skalár GUID-guardokat szolgáltatja. Ebben a körben nincs közös aura-cache, frame, eseményrouter, timer vagy SavedVariables. Az aura-cache, trigger/state/clone, tooltip, sandbox és privát timer adatgazdája továbbra a WA. A kanonikus `ADDON_ARCHITECTURE.json` additív runtime-szerződésére építünk; nincs azonos termékverzióra vonatkozó követelmény.
+A `LibMortoizeWrathAPI-1.0` API1/minor2 a valódi CLEU-callback normalizálását és skalár GUID-guardokat szolgáltatja. Ebben a körben nincs közös aura-cache, frame, eseményrouter, timer vagy SavedVariables. Az aura-cache, trigger/state/clone, tooltip, sandbox és privát timer adatgazdája továbbra a WA. A kanonikus `ADDON_ARCHITECTURE.json` additív runtime-szerződésére építünk; nincs azonos termékverzióra vonatkozó követelmény.
 
-Az öt változatlan beágyazott payload pinje `Development/wrath-helper-lock.json`: forráscommit `8a270fff4c4d6d269be722edecc1dfe3570c288d`, saját MIT library és változatlan LibStub2 bootstrap/licenc. A release manifest minden fájlt allowlistel és SHA256-tal fagyaszt. Az XML az `embeds.xml` részeként, az Init és a `WrathClassicAPI.lua` előtt töltődik be. Magasabb kompatibilis LibStub minor más beágyazó addontól is használható; a WA-fallback önálló marad.
+Az öt változatlan beágyazott payload pinje `Development/wrath-helper-lock.json`: forráscommit `15905be1be891756861607235b7cf7ac5bd936b6`, saját MIT library és változatlan LibStub2 bootstrap/licenc. A release manifest minden fájlt allowlistel és SHA256-tal fagyaszt. Az XML az `embeds.xml` részeként, az Init és a `WrathClassicAPI.lua` előtt töltődik be. Magasabb kompatibilis LibStub minor más beágyazó addontól is használható; a WA-fallback önálló marad.
 
 ## Callback és fallback
 
@@ -29,3 +29,6 @@ A nameplate és TTS capability külön boolean függvény lett. A korábbi `IsAw
 `test_wrath_capabilities.py` és `test_wrath_shared_helper.py` mindkét Lua-motoron, tényleges TOC/XML-sorrenddel és valódi runtime-függvényekkel fut. A teljes kiadó-CI ezeket a tényleges ZIP-ből olvasott runtime-on megismétli. Red-control visszahozza a régi pool-marker, TTS/nameplate-coupling és rövid/native-only kontextushibát.
 
 A shared bridge védelmének is van költsége: getter, két szint validálás és owned capture/return rekordok. Ez a kör correctness és közös alap, **nem FPS- vagy natív gyorsulási állítás**. A teljes aura/CLEU workload, consumer-előszűrés és a jelen x64 provider natív költsége külön elfogadási kapu. Saját master merge, Release és telepítés ebben a körben nem történt.
+
+
+A minor2 új aura-metódusait a külön dokumentált, alapértelmezésben kikapcsolt DoT-pilot fogyasztja. A runtime API1-szerződésre és konkrét metódusokra épít, nem pontos minor-egyezésre. A natív provider és a tényleges callback/full-workload minősítés külön marad. Részletek: [WRATH_BACKLOG.md](WRATH_BACKLOG.md).

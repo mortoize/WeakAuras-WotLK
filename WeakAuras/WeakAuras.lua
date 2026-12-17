@@ -88,7 +88,7 @@ local LDBIcon = LibStub("LibDBIcon-1.0")
 local LCG = LibStub("LibCustomGlow-1.0")
 local LGF = LibStub("LibGetFrame-1.0")
 
-local CustomNames = IsAddOnLoaded("CustomNames") and LibStub("CustomNames") -- optional addon
+local CustomNames = Private.IsAddOnLoaded("CustomNames") and LibStub("CustomNames") -- optional addon
 if CustomNames then
   WeakAuras.GetName = CustomNames.Get
   WeakAuras.UnitName = CustomNames.UnitName
@@ -155,7 +155,7 @@ do
 end
 
 function Private.LoadOptions(msg)
-  if not(IsAddOnLoaded("WeakAurasOptions")) then
+  if not(Private.IsAddOnLoaded("WeakAurasOptions")) then
     if not WeakAuras.IsLoginFinished() then
       prettyPrint(Private.LoginMessage())
       loginQueue[#loginQueue + 1] = WeakAuras.OpenOptions
@@ -1161,7 +1161,7 @@ do -- Archive stuff
     if Archivist:IsInitialized() then
       return Archivist
     else
-      if not IsAddOnLoaded("WeakAurasArchive") then
+      if not Private.IsAddOnLoaded("WeakAurasArchive") then
         local ok, reason = LoadAddOn("WeakAurasArchive")
         if not ok then
           reason = string.lower("|cffff2020" .. _G["ADDON_" .. reason] .. "|r.")
@@ -6433,7 +6433,7 @@ function Private.ExecEnv.CreateSpellChecker()
     AddName = function(self, name)
       local spellId = tonumber(name)
       if spellId then
-        name = GetSpellInfo(spellId)
+        name = Private.GetSpellName(spellId)
         if name then
           self.names[name] = true
         end
@@ -6447,7 +6447,7 @@ function Private.ExecEnv.CreateSpellChecker()
     end,
     Check = function(self, spellId)
       if spellId then
-        return self.spellIds[spellId] or self.names[GetSpellInfo(spellId)]
+        return self.spellIds[spellId] or self.names[Private.GetSpellName(spellId)]
       end
     end,
     CheckName = function(self, name)

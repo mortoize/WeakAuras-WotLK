@@ -24,6 +24,24 @@ end
 function WeakAuras.GetWrathDisplayDistance(unit)
   return Private.GetWrathDisplayDistance(unit)
 end
+-- Session switches are blocked from custom aura sandboxes below. Read-only
+-- owned projections remain callable by auras, with no shared cache exposure.
+function WeakAuras.SetWrathAuraSnapshotPilot(enabled)
+  return Private.SetWrathAuraSnapshotPilot(enabled)
+end
+
+function WeakAuras.IsWrathAuraSnapshotPilotEnabled()
+  return Private.IsWrathAuraSnapshotPilotEnabled()
+end
+
+function WeakAuras.CaptureWrathAuraQueries(queries)
+  return Private.CaptureWrathAuraQueries(queries)
+end
+
+function WeakAuras.SetWrathNativeCompressionPilot(enabled)
+  return Private.SetWrathNativeCompressionPilot(enabled)
+end
+
 local L = WeakAuras.L
 
 local LibSerialize = LibStub("LibSerialize")
@@ -497,6 +515,8 @@ end
 
 local FakeWeakAurasMixin = {
   blockedFunctions = {
+    SetWrathAuraSnapshotPilot = true,
+    SetWrathNativeCompressionPilot = true,
     -- Other addons might use these, so before moving them to the Private space, we need
     -- to discuss these. But Auras have no purpose for calling these
     Add = true,

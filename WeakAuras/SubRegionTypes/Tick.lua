@@ -203,7 +203,7 @@ local funcs = {
     else
       for _, tick in ipairs(self.ticks) do
         tick:SetVertexColor(r, g, b, a or 1)
-        tick:SetTexture(r, g, b, a or 1)
+        Private.SetSolidTexture(tick, r, g, b, a or 1)
       end
     end
   end,
@@ -425,7 +425,7 @@ local funcs = {
       end
     else
       for _, tick in ipairs(self.ticks) do
-        tick:SetTexture(self.tick_color[1], self.tick_color[2], self.tick_color[3], self.tick_color[4])
+        Private.SetSolidTexture(tick, self.tick_color[1], self.tick_color[2], self.tick_color[3], self.tick_color[4])
       end
     end
   end,

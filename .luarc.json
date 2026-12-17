@@ -249,7 +249,8 @@
     "GetPrimaryTalentTree",
     "GetTalentTabInfo",
     "MenuUtil",
-        "RunNextFrame"
+    "RunNextFrame",
+    "C_EncodingUtil"
   ],
   "runtime.version": "Lua 5.1",
   "workspace.ignoreDir": [

@@ -1,7 +1,11 @@
-WeakAuras-WotLK 2026.12.17-Mortoize-RC3
+WeakAuras-WotLK 2026.12.17-Mortoize-RC5
 
-Közös LibMortoizeWrathAPI-1.0 API1/minor1 a valódi CLEU-belépőn, rögzített öt fájlos forrás/SHA/licenc-pinnel. A teljes megkapott legacy tuple és nil-arity minden hiányzó, részleges vagy hibás helperprofilban megmarad. A nem minősített native-only/rövid callback ismeretlen marad; a korábbi jelölt minimumsémás elfogadása szándékosan megszűnik.
+Közös LibMortoizeWrathAPI-1.0 API1/minor2, rögzített öt payload/SHA/licenc-forrás. A CLEU consumer-előszűrés a nyers teljes supplied fejlécből kerül az adapter elé; a teljes payload/nil-arity, érdeklődő filterek, spell PARRY és profile cleanup megmarad.
 
-Részleges natív pool layer mellett koherens fallback működik; a használható natív factorykat megőrizzük. A TTS és nameplate képesség külön kezelt, atomi regisztrációval és hiány/hibás adat utáni fallbackkel. A meglévő aura/GUID/alias/clone/tooltip és pontos távolság/irány adapterek, privát timer ABI és upstream Model X/Y/Z javítás megmaradnak. Frozen LibGetFrame és a további korábbi vendor források változatlanok.
+Szűk belső Spell/Item/Reputation/Addon-read adapterek és saját Tick SetColorTexture támogatás, hiány/részleges/hibás válasznál legacy működéssel. A stock globális tuple-k, mentések és wire változatlanok. A loadedOrLoading addon-guardot megőrizzük.
 
-Kétmotoros actual-TOC/consumer/source és tényleges ZIP kapuk, partial/error/recovery és korábbi hibát visszahozó kontrollok tartoznak a jelölthöz. A közös alap correctness-változás, nem natív FPS-ígéret; teljes native render/combat/raid/terhelési elfogadás külön marad. Saját feature jelölt, nem publikált kiadás vagy telepítés.
+A friss aura/DoT-lekérdezés és raw-DEFLATE írás külön session opt-in pilot; alapból legacy. A tömörítés minden natív outputját a tényleges LibDeflate dekódoló ellenőrzi, és ennek költsége is része a még nem minősített teljes feladatnak. A legacy importdekódoló és a szerializáló/csatornakódolás megmarad.
+
+Nincs automatikus benchmark, új közös állandó cache/frame/timer vagy játékművelet. A meglévő aura/GUID/alias/clone/tooltip, geometria, timer ABI, pool/nameplate/TTS javítások és upstream Model XYZ fix megmaradnak. Frozen vendor források a külön minor2 pin kivételével változatlanok. Natív render/combat/raid/terhelés külön kapu; nincs natív CPU/FPS állítás.
+
+Ellenőrzött saját feature jelölt; nem publikált Release vagy telepítés.

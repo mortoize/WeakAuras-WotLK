@@ -39,3 +39,7 @@ Desktop.ini
 # Generated local context dumps
 prompt.txt
 /dist/
+
+# Python verification bytecode
+__pycache__/
+*.pyc

@@ -13,7 +13,9 @@ local ceil = ceil
 -- WoW APIs
 local GetTalentInfo = GetTalentInfo
 local UnitClass = UnitClass
-local GetSpellInfo, GetItemInfo, GetItemIcon = GetSpellInfo, GetItemInfo, GetItemIcon
+local GetSpellInfo, GetItemInfo, GetItemIcon = GetSpellInfo, Private.GetItemInfo11, GetItemIcon
+Private.ExecEnv.GetItemInfo11 = Private.GetItemInfo11
+Private.ExecEnv.GetSpellTexture = Private.GetSpellTexture
 local GetShapeshiftFormInfo, GetShapeshiftForm = GetShapeshiftFormInfo, GetShapeshiftForm
 local GetRuneCooldown, UnitCastingInfo, UnitChannelInfo = GetRuneCooldown, UnitCastingInfo, UnitChannelInfo
 local UnitDetailedThreatSituation = UnitDetailedThreatSituation
@@ -846,7 +848,7 @@ function WeakAuras.IsSpellKnownForLoad(spell, exact)
     return result
   end
   -- Dance through the spellname to the current spell id
-  spell = GetSpellInfo(spell)
+  spell = Private.GetSpellName(spell)
   if spell then
     return WeakAuras.IsSpellKnown(spell)
   end
@@ -863,7 +865,7 @@ function WeakAuras.IsSpellKnown(spell, pet)
     end
     return false
   end
-  return GetSpellInfo(spell) and true or false
+  return Private.GetSpellName(spell) and true or false
 end
 
 ---@param spell string|number
@@ -3903,7 +3905,7 @@ Private.event_prototypes = {
       {
         hidden = true,
         name = "icon",
-        init = "(spellId and select(3, GetSpellInfo(spellId))) or 'Interface\\\\Icons\\\\INV_Misc_QuestionMark'",
+        init = "(spellId and ExecEnv.GetSpellTexture(spellId)) or 'Interface\\\\Icons\\\\INV_Misc_QuestionMark'",
         store = true,
         test = "true"
       },
@@ -4521,7 +4523,7 @@ Private.event_prototypes = {
       local itemName = type(trigger.itemName) == "number" and trigger.itemName or string.format("%q", trigger.itemName or "0")
       local ret = [=[
         local itemname = %s;
-        local name, itemLink = GetItemInfo(itemname or 0)
+        local name, itemLink = ExecEnv.GetItemInfo11(itemname or 0)
         name = name or "Invalid"
         local itemId = tonumber(itemname) or (itemLink and tonumber(itemLink:match("item:(%%d+)")))
         local icon = GetItemIcon(itemname) or ""
@@ -4910,7 +4912,7 @@ Private.event_prototypes = {
     init = function(trigger)
       local ret = [[
         local itemName = %s
-        local name, itemLink = GetItemInfo(itemName)
+        local name, itemLink = ExecEnv.GetItemInfo11(itemName)
         name = name or "Invalid"
         local itemId = tonumber(itemName) or (itemLink and tonumber(itemLink:match("item:(%%d+)")))
         local icon = GetItemIcon(itemName) or ""
@@ -5799,7 +5801,7 @@ Private.event_prototypes = {
       local ret = [[
         local itemName = %s
         local exactSpellMatch = %s
-        local name, itemLink = GetItemInfo(itemName)
+        local name, itemLink = ExecEnv.GetItemInfo11(itemName)
         local itemId = tonumber(itemName) or (itemLink and tonumber(itemLink:match("item:(%%d+)")))
         if not exactSpellMatch and tonumber(itemName) then
           itemName = name or itemName
