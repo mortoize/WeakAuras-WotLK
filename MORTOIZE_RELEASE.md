@@ -6,4 +6,4 @@ A gyűjtés és delta alkalmazás rögzített providerrel fut, változáskor sta
 
 36 új Lua5.1/LuaJIT eset, köztük hat fordítható visszarontási kontroll motoronként, a teljes korábbi regresszió mellett. A meglévő hibás-visszatérőérték próbák stabil provider mögötti hibainjektálással őrzik eredeti fail-closed állításaikat; az API-csere ettől külön teljes újraolvasási út. Az offline próbák nem natív kliens-, raid- vagy FPS-elfogadás.
 
-A beágyazott API1/minor2 helper és a befagyasztott vendor payloadok változatlanok. A Soulstone/sandbox RC7-javítás és minden korábbi kompatibilitási út megmarad. Saját fix-ági tesztjelölt; felhasználói kódelfogadás után saját master-integráció és új immutábilis RC Release következik. Upstream PR nincs.
+A beágyazott API1/minor2 helper és a befagyasztott vendor payloadok változatlanok. A Soulstone/sandbox RC7-javítás és minden korábbi kompatibilitási út megmarad. A felhasználó a szóló Buff/WA kipróbálás után elfogadta a javítást. Saját masterből ellenőrzött RC-kiadás; a party/raid, FPS és a mesterséges élő API-csere natív elfogadása ettől külön marad. Upstream PR nincs.
