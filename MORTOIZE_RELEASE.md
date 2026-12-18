@@ -1,15 +1,9 @@
-# WeakAuras-WotLK 2026.12.17-Mortoize-RC7
+# WeakAuras-WotLK 2026.12.18-Mortoize-RC1
 
-Javítva a generált item-cooldown, item-ready, item-count és Combat Log ikon triggerek belső helperelérése. A hiányzó Private. előtag az importelőnézetben és a normál triggerfutáskor is ExecEnv=nil hibát okozott (például Warlock: CD: Demonic Soulstone). Az Item Count megjelenítési neve is ugyanazt a védett metadata-adaptert használja, így jogos natív cache miss után nem indít extra legacy lekérdezést.
+Javítva a BuffTrigger2 natív aura-cache érvénytelenítése API-csere esetén. Korábban egy továbbra is teljesnek látszó, lecserélt C_UnitAuras namespace/getter mögött a régi instance-ID és auraadat maradhatott. A namespace, a három cache-getter, a unit-kötési függvények és a tooltip-provider cseréje új teljes snapshotot kér a már figyelt GUID/aliasoknak, az eredeti WA tickben.
 
-Új regresszió: a tényleges prototípusok és ConstructFunction fordító kódját a tényleges beépített WA sandbox és function cache futtatja, mesterséges ExecEnv alias nélkül. Lua5.1/LuaJIT; OPTIONS és normál esemény, native/legacy/partial/fault/cache-miss/recovery, idegen globális ExecEnv és Spell nélküli SWING ág. Az aurák UID-je, importja és custom kódja nem változott; ehhez a motorjavításhoz új auraexport nem szükséges.
+A gyűjtés és delta alkalmazás rögzített providerrel fut, változáskor staged adat nem publikálható. A régi vagy olvasás közben lecserélődő providerhez tartozó tooltip elutasított. A hibás producer nem kerülhet újrapróbáló ciklusba: a meglévő retry/fallback kapu megmarad. API hiányában az eredeti legacy működés, változatlan API mellett a delta-frissítés és az idle scanmentes működés megmarad. Nincs új frame/timer, beállítás, auraimport, UID-, mentés- vagy wire-változás.
 
-Közös LibMortoizeWrathAPI-1.0 API1/minor2, rögzített öt payload/SHA/licenc-forrás. A CLEU consumer-előszűrés a nyers teljes supplied fejlécből kerül az adapter elé; a teljes payload/nil-arity, érdeklődő filterek, spell PARRY és profile cleanup megmarad.
+36 új Lua5.1/LuaJIT eset, köztük hat fordítható visszarontási kontroll motoronként, a teljes korábbi regresszió mellett. A meglévő hibás-visszatérőérték próbák stabil provider mögötti hibainjektálással őrzik eredeti fail-closed állításaikat; az API-csere ettől külön teljes újraolvasási út. Az offline próbák nem natív kliens-, raid- vagy FPS-elfogadás.
 
-Szűk belső Spell/Item/Reputation/Addon-read adapterek és saját Tick SetColorTexture támogatás, hiány/részleges/hibás válasznál legacy működéssel. A stock globális tuple-k, mentések és wire változatlanok. A loadedOrLoading addon-guardot megőrizzük.
-
-A friss aura/DoT-lekérdezés és raw-DEFLATE írás külön session opt-in pilot; alapból legacy. A tömörítés minden natív outputját a tényleges LibDeflate dekódoló ellenőrzi, és ennek költsége is része a még nem minősített teljes feladatnak. A legacy importdekódoló és a szerializáló/csatornakódolás megmarad.
-
-Nincs automatikus benchmark, új közös állandó cache/frame/timer vagy játékművelet. A meglévő aura/GUID/alias/clone/tooltip, geometria, timer ABI, pool/nameplate/TTS javítások és upstream Model XYZ fix megmaradnak. Frozen vendor források a külön minor2 pin kivételével változatlanok. Natív render/combat/raid/terhelés külön kapu; nincs natív CPU/FPS állítás.
-
-Saját fork RC motorjavítása. A kiadás és a játékba telepítés külön művelet; natív játékbeli, raid- és teljesítményelfogadást az offline tesztek nem igazolnak.
+A beágyazott API1/minor2 helper és a befagyasztott vendor payloadok változatlanok. A Soulstone/sandbox RC7-javítás és minden korábbi kompatibilitási út megmarad. Saját fix-ági tesztjelölt; felhasználói kódelfogadás után saját master-integráció és új immutábilis RC Release következik. Upstream PR nincs.

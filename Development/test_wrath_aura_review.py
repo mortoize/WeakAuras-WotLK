@@ -32,7 +32,7 @@ class ReviewCases:
 
     def test_false_instance_lookup_is_malformed_not_a_removal(self):
         self.load()
-        self.check("""Add('p');Tick();C_UnitAuras.GetAuraDataByAuraInstanceID=function()return false end
+        self.check("""Add('p');Tick();lookupHook=function()return false end
         Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}});Tick()
         assert(Count('p')==1 and First('p').index==1 and not First('p').auraInstanceID)""")
 
@@ -50,7 +50,7 @@ class ReviewCases:
             with self.subTest(scalar=scalar):
                 self.setUp()
                 self.load()
-                self.check("""Add('p');Tick();C_UnitAuras.GetAuraDataByAuraInstanceID=function()return """ + scalar + """ end
+                self.check("""Add('p');Tick();lookupHook=function()return """ + scalar + """ end
                 Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}});Tick()
                 assert(Count('p')==1 and First('p').index==1)""")
 
@@ -81,7 +81,7 @@ class ReviewCases:
         self.load()
         self.check("""Add('p');Add('t','target');Tick();server.B.HELPFUL={Aura(303)}
         server.A.HELPFUL[1].applications=3
-        C_UnitAuras.GetAuraDataByAuraInstanceID=function(u,id)guids.target='B';return server.A.HELPFUL[1]end
+        lookupHook=function(u,id)guids.target='B';return server.A.HELPFUL[1]end
         Emit('UNIT_AURA_DELTA','target',{updatedAuraInstanceIDs={101}});Tick()
         assert(First('p').stacks==3 and First('p').index==1)
         assert(First('t').GUID=='B' and First('t').auraInstanceID==303)""")
@@ -89,7 +89,7 @@ class ReviewCases:
     def test_filter_throw_after_staging_rejects_all_changes(self):
         self.load()
         self.check("""Add('p');Tick();local a=Aura(202);server.A.HELPFUL[2]=a
-        C_UnitAuras.IsAuraFilteredOutByInstanceID=function(u,id,f)if f=='HARMFUL'then error('late filter failure')end;return false end
+        filterHook=function(u,id,f)if f=='HARMFUL'then error('late filter failure')end;return false end
         Emit('UNIT_AURA_DELTA','player',{addedAuras={a},removedAuraInstanceIDs={101}});Tick()
         assert(Count('p')==2);for _,s in pairs(Active('p'))do assert(s.index and not s.auraInstanceID)end""")
 

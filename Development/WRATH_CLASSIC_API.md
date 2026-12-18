@@ -15,6 +15,15 @@ WA state tick. Native-only updates use instance lookup, without a full scan.
 Rebinding, world changes, hidden units, malformed deltas, partial capability and
 tooltip failure invalidate native state and retain/recover the legacy route.
 
+Cache validity also includes the current C_UnitAuras namespace and bulk/instance/filter
+functions, UnitGUID/UnitExists/UnitIsVisible and tooltip providers. A replacement
+requests a fresh full snapshot for existing GUID aliases in the original next
+tick; incoming deltas from an unknown prior generation are not applied to it.
+Staged bulk/delta data and tooltip reads are rejected on provider changes during
+execution. Failed-read retry gates are not reset by repeated replacements.
+Stable providers retain delta-only reads and no idle per-unit GUID/API polling.
+Missing/partial providers retain legacy fallback and demand-driven recovery.
+
 Instance IDs are not legacy indices. Native state uses auraInstanceID with a
 GUID guard and the native tooltip method. Clone cleanup, trigger backlinks and
 NoMatch clear the same identity. Ambiguous equal-priority selection retains

@@ -1982,6 +1982,25 @@ do
   local W = WrathAuras
   local auraFields = {"name", "icon", "applications", "dispelName", "duration", "expirationTime", "sourceUnit", "isStealable", "spellId"}
   local emptyList = {}
+  -- A namespace/function replacement is a new provider, even while every
+  -- capability remains present. Instance IDs and cached rows cannot cross it.
+  local function providerMatches(p)
+    return p and p.namespace == C_UnitAuras and type(C_UnitAuras) == "table"
+      and p.bulk == C_UnitAuras.GetUnitAuras and p.lookup == C_UnitAuras.GetAuraDataByAuraInstanceID
+      and p.filtered == C_UnitAuras.IsAuraFilteredOutByInstanceID
+      and p.guid == UnitGUID and p.exists == UnitExists and p.visible == UnitIsVisible
+      and p.tooltipOwner == GameTooltip and p.tooltip == GameTooltip.SetUnitAuraByAuraInstanceID
+      and p.hiddenTooltip == WeakAuras.GetHiddenTooltip
+  end
+  local function requireProvider(self, p, entry)
+    if self.provider ~= p or not providerMatches(p) or entry and entry.provider ~= p then
+      error("Changed aura provider")
+    end
+  end
+  local function tooltipResult(self, p, entry, ...)
+    requireProvider(self, p, entry)
+    return ...
+  end
   local function finite(v) return type(v) == "number" and v == v and math.abs(v) < math.huge end
   local function dense(t, limit)
     if type(t) ~= "table" or #t > limit then error("Invalid aura list") end
@@ -2036,20 +2055,29 @@ do
     return UnitAura(unit, index, filter)
   end
   function W.ReadTooltip(unit, id, filter, guid)
+    local binding = W.bindings[unit]
+    local entry = binding and binding.entry
+    local p = W.provider
+    if not entry or not entry.filters[filter] or not entry.filters[filter][id] then error("Stale aura tooltip") end
+    requireProvider(W, p, entry)
     if guid ~= UnitGUID(unit) or not UnitIsVisible(unit) then return "" end
+    requireProvider(W, p, entry)
     local tooltip = WeakAuras.GetHiddenTooltip()
+    requireProvider(W, p, entry)
     if type(tooltip.SetUnitAuraByAuraInstanceID) ~= "function" then error("Missing native aura tooltip") end
     tooltip:ClearLines()
     tooltip:SetUnitAuraByAuraInstanceID(unit, id, filter)
+    requireProvider(W, p, entry)
     local line = select(3, tooltip:GetRegions())
-    return Private.ParseTooltipText(line and line:GetObjectType() == "FontString" and line:GetText() or "")
+    return tooltipResult(W, p, entry, Private.ParseTooltipText(line and line:GetObjectType() == "FontString" and line:GetText() or ""))
   end
   function W:Prefer(compare, previous, candidate)
     if compare(previous, candidate) then return true end
     if not previous.auraInstanceID or not candidate.auraInstanceID or previous.unit ~= candidate.unit
        or previous.filter ~= candidate.filter or compare(candidate, previous) then return false end
     local binding = self.bindings[previous.unit]
-    if not binding or binding.guid ~= UnitGUID(previous.unit) then return false end
+    if not binding or binding.guid ~= UnitGUID(previous.unit) or binding.entry.provider ~= self.provider
+       or not providerMatches(self.provider) then return false end
     local filter = previous.filter
     binding.orders = binding.orders or {}
     local order = binding.orders[filter]
@@ -2081,12 +2109,30 @@ do
       and type(C_UnitAuras.GetAuraDataByAuraInstanceID) == "function"
       and type(C_UnitAuras.IsAuraFilteredOutByInstanceID) == "function"
       and type(GameTooltip.SetUnitAuraByAuraInstanceID) == "function"
-      and type(UnitIsVisible) == "function"
+      and type(UnitIsVisible) == "function" and type(UnitGUID) == "function" and type(UnitExists) == "function"
     if available and not self.registered and not self.eventRejected and self.frame then
       self.registered = pcall(self.frame.RegisterEvent, self.frame, "UNIT_AURA_DELTA")
       self.eventRejected = not self.registered
     end
-    return available and self.registered
+    if not available or not self.registered then
+      self.provider = nil
+      return false
+    end
+    if not providerMatches(self.provider) then
+      self.provider = {namespace = C_UnitAuras, bulk = C_UnitAuras.GetUnitAuras,
+        lookup = C_UnitAuras.GetAuraDataByAuraInstanceID, filtered = C_UnitAuras.IsAuraFilteredOutByInstanceID,
+        guid = UnitGUID, exists = UnitExists, visible = UnitIsVisible, tooltipOwner = GameTooltip,
+        tooltip = GameTooltip.SetUnitAuraByAuraInstanceID, hiddenTooltip = WeakAuras.GetHiddenTooltip}
+      for _, entry in pairs(self.canonical) do
+        -- Do not reset a failed query's retry gate or repeatedly requeue it
+        -- when a broken/reentrant provider keeps replacing itself.
+        if not entry.full then
+          entry.full = true
+          self.dirty[entry] = true
+        end
+      end
+    end
+    return true
   end
   function W:Watched(unit)
     if next(activeGroupScanFuncs[unit] or {}) then return true end
@@ -2141,10 +2187,13 @@ do
     return binding
   end
   function W:Read(unit, entry)
+    local p = self.provider
+    requireProvider(self, p)
     local filters = {HELPFUL = {}, HARMFUL = {}}
     local ids = {}
     for filter, map in pairs(filters) do
-      local list = dense(C_UnitAuras.GetUnitAuras(unit, filter), 255)
+      local list = dense(p.bulk(unit, filter), 255)
+      requireProvider(self, p)
       for _, a in ipairs(list) do
         local row = copyAura(a)
         local id = row.auraInstanceID
@@ -2154,7 +2203,9 @@ do
       end
     end
     if UnitExistsFixed(unit) ~= entry.guid or not UnitIsVisibleFixed(unit) then error("Changed aura binding") end
+    requireProvider(self, p)
     entry.filters = filters
+    entry.provider = p
     entry.revision = entry.revision + 1
     entry.full = nil
     entry.retryAt = nil
@@ -2201,6 +2252,8 @@ do
   end
   function W:Project(time, unit, filter, binding, check)
     local entry = binding.entry
+    local p = self.provider
+    requireProvider(self, p, entry)
     local current = matchData[unit] and matchData[unit][filter]
     if current then
       for id in pairs(current) do if not entry.filters[filter][id] then self:Remove(unit, filter, id) end end
@@ -2215,6 +2268,7 @@ do
     matchDataUpToDate[unit] = matchDataUpToDate[unit] or {}
     matchDataUpToDate[unit][filter] = true
     if UnitExistsFixed(unit) ~= entry.guid or not UnitIsVisibleFixed(unit) then error("Changed aura binding") end
+    requireProvider(self, p, entry)
     if self.tooltipRetryAt and time < self.tooltipRetryAt then error("Failed native aura tooltip") end
   end
   function W:Prepare(time, unit, filter)
@@ -2256,6 +2310,8 @@ do
     return true
   end
   function W:Apply(unit, entry, info)
+    local p = self.provider
+    requireProvider(self, p, entry)
     if type(info) ~= "table" or (info.isFullUpdate ~= nil and type(info.isFullUpdate) ~= "boolean") then error("Invalid aura delta") end
     if info.isFullUpdate then
       entry.full = true
@@ -2269,7 +2325,8 @@ do
     local function stage(id, row)
       local included = 0
       for filter in pairs(changes) do
-        local excluded = C_UnitAuras.IsAuraFilteredOutByInstanceID(unit, id, filter)
+        local excluded = p.filtered(unit, id, filter)
+        requireProvider(self, p, entry)
         if type(excluded) ~= "boolean" then error("Invalid aura filter") end
         if not excluded then included = included + 1 end
         changes[filter][id] = row and not excluded and row or false
@@ -2282,7 +2339,8 @@ do
     end
     for _, id in ipairs(list("updatedAuraInstanceIDs")) do
       if not finite(id) or id <= 0 or id % 1 ~= 0 then error("Invalid aura instance") end
-      local a = C_UnitAuras.GetAuraDataByAuraInstanceID(unit, id)
+      local a = p.lookup(unit, id)
+      requireProvider(self, p, entry)
       local row
       if a ~= nil then row = copyAura(a) end
       if row and row.auraInstanceID ~= id then error("Invalid aura identity") end
@@ -2294,6 +2352,7 @@ do
       changes.HARMFUL[id] = false
     end
     if UnitExistsFixed(unit) ~= entry.guid then error("Changed aura binding") end
+    requireProvider(self, p, entry)
     local changed = false
     for filter, map in pairs(changes) do
       for id, row in pairs(map) do
@@ -2311,7 +2370,7 @@ do
     local binding = self:Bind(unit)
     if not binding then return false end
     local entry = binding.entry
-    if entry.revision == 0 then entry.full = true
+    if entry.revision == 0 or entry.provider ~= self.provider then entry.full = true
     else
       local ok = pcall(self.Apply, self, unit, entry, info)
       if not ok then self:Failure(entry, time) end
@@ -2356,6 +2415,13 @@ do
     for unit in pairs(self.bindings) do self:Detach(unit) end
     wipe(self.canonical)
     wipe(self.dirty)
+  end
+  function W:TooltipCurrent(unit, id, filter)
+    local binding = self.bindings[unit]
+    local entry = binding and binding.entry
+    return entry and entry.provider == self.provider and providerMatches(self.provider)
+      and entry.filters[filter] and entry.filters[filter][id] ~= nil
+      and binding.guid == UnitGUID(unit) and UnitIsVisible(unit) and providerMatches(self.provider)
   end
   function W:Prune()
     for unit in pairs(self.bindings) do
@@ -3282,10 +3348,12 @@ end
 function BuffTrigger.SetToolTip(trigger, state)
   if state.unit and state.auraInstanceID then
     if state.GUID ~= UnitGUID(state.unit) or not UnitIsVisible(state.unit)
-       or type(GameTooltip.SetUnitAuraByAuraInstanceID) ~= "function" then
+       or type(GameTooltip.SetUnitAuraByAuraInstanceID) ~= "function"
+       or not WrathAuras:TooltipCurrent(state.unit, state.auraInstanceID, state.filter) then
       return false
     end
     local ok = pcall(GameTooltip.SetUnitAuraByAuraInstanceID, GameTooltip, state.unit, state.auraInstanceID, state.filter)
+    ok = ok and not not WrathAuras:TooltipCurrent(state.unit, state.auraInstanceID, state.filter)
     if not ok then
       local binding = WrathAuras.bindings[state.unit]
       if binding then

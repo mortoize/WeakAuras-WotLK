@@ -54,12 +54,12 @@ end
 C_UnitAuras={
  GetAuraDataByIndex=function(u,i,f)nativeIndexReads=nativeIndexReads+1;return server[guids[u]]and server[guids[u]][f]and server[guids[u]][f][i]end,
  GetUnitAuras=function(u,f)nativeReads=nativeReads+1;if brokenBulk then error('broken bulk')end;return server[guids[u]]and server[guids[u]][f]or {}end,
- GetAuraDataByAuraInstanceID=function(u,id)lookups=lookups+1;for _,f in ipairs({'HELPFUL','HARMFUL'})do for _,a in ipairs(server[guids[u]]and server[guids[u]][f]or {})do if a.auraInstanceID==id then return a end end end end,
- IsAuraFilteredOutByInstanceID=function(u,id,f)for _,a in ipairs(server[guids[u]]and server[guids[u]][f]or {})do if a.auraInstanceID==id then return false end end;return true end}
+ GetAuraDataByAuraInstanceID=function(u,id)lookups=lookups+1;if lookupHook then return lookupHook(u,id)end;for _,f in ipairs({'HELPFUL','HARMFUL'})do for _,a in ipairs(server[guids[u]]and server[guids[u]][f]or {})do if a.auraInstanceID==id then return a end end end end,
+ IsAuraFilteredOutByInstanceID=function(u,id,f)if filterHook then return filterHook(u,id,f)end;for _,a in ipairs(server[guids[u]]and server[guids[u]][f]or {})do if a.auraInstanceID==id then return false end end;return true end}
 tooltipCalls={};tooltipText='Value 10';local font={GetObjectType=function()return 'FontString'end,GetText=function()return tooltipText end}
 GameTooltip={}
 function GameTooltip:ClearLines()end
-function GameTooltip:SetUnitAuraByAuraInstanceID(u,id,f)tooltipCalls[#tooltipCalls+1]={'native',u,id,f}end
+function GameTooltip:SetUnitAuraByAuraInstanceID(u,id,f)if nativeTooltipHook then return nativeTooltipHook(self,u,id,f)end;tooltipCalls[#tooltipCalls+1]={'native',u,id,f}end
 function GameTooltip:SetUnitBuff(u,i,f)tooltipCalls[#tooltipCalls+1]={'legacy',u,i,f}end
 function GameTooltip:SetUnitDebuff(u,i,f)tooltipCalls[#tooltipCalls+1]={'legacy',u,i,f}end
 function GameTooltip:GetRegions()return nil,nil,font end
@@ -166,7 +166,7 @@ class AuraCases:
         self.load('brokenBulk=true');self.check("Add('p');Tick();assert(First('p').index==1);brokenBulk=false;clock=clock+2;Emit('UNIT_AURA','player');Tick();assert(First('p').auraInstanceID==101)")
 
     def test_wrong_update_ID_and_sparse_delta_never_enter_native_cache(self):
-        self.load();self.check("Add('p');Tick();C_UnitAuras.GetAuraDataByAuraInstanceID=function()return Aura(999)end;Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}});Tick();assert(First('p').index==1)")
+        self.load();self.check("Add('p');Tick();lookupHook=function()return Aura(999)end;Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}});Tick();assert(First('p').index==1)")
         self.setUp();self.load();self.check("Add('p');Tick();Emit('UNIT_AURA_DELTA','player',{removedAuraInstanceIDs={[3]=101}});Tick();assert(First('p').index==1)")
 
     def test_rebind_without_target_event_clears_old_and_loads_new(self):
@@ -230,7 +230,7 @@ class AuraCases:
 
     def test_delta_validation_is_atomic_and_ambiguous_filters_fail_closed(self):
         self.load();self.check("Add('p');Tick();local good=Aura(202);server.A.HELPFUL[2]=good;Emit('UNIT_AURA_DELTA','player',{addedAuras={good,{}},removedAuraInstanceIDs={101}});Tick();assert(Count('p')==2);for _,s in pairs(Active('p'))do assert(s.index and not s.auraInstanceID)end")
-        self.setUp();self.load();self.check("Add('p');Tick();C_UnitAuras.IsAuraFilteredOutByInstanceID=function()return false end;Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}});Tick();assert(First('p').index==1)")
+        self.setUp();self.load();self.check("Add('p');Tick();filterHook=function()return false end;Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}});Tick();assert(First('p').index==1)")
 
     def test_world_reset_rebinds_new_snapshot_and_unload_releases_private_work(self):
         self.load();self.check("Add('p');Add('t','target');Tick();server.A.HELPFUL={Aura(707)};Emit('PLAYER_ENTERING_WORLD');Tick();assert(First('p').auraInstanceID==707 and First('t').auraInstanceID==707);BuffTrigger.UnloadAll();local n=nativeReads;Emit('UNIT_AURA_DELTA','player',{isFullUpdate=true});Tick();assert(nativeReads==n)")
@@ -239,7 +239,7 @@ class AuraCases:
         self.load("GameTooltip.SetUnitAuraByAuraInstanceID=function()error('broken tooltip')end");self.check("Add('p','player',{fetchTooltip=true,use_tooltipValue=true,tooltipValueNumber='1',tooltipValue_operator='>=',tooltipValue='5'});Tick();assert(First('p') and First('p').index==1 and not First('p').auraInstanceID)")
 
     def test_native_visible_tooltip_failure_does_not_throw_and_recovers_legacy(self):
-        self.load();self.check("Add('p');Tick();GameTooltip.SetUnitAuraByAuraInstanceID=function()error('broken tooltip')end;assert(not BuffTrigger.SetToolTip({},First('p')));Tick();assert(First('p').index==1 and BuffTrigger.SetToolTip({},First('p')))")
+        self.load();self.check("Add('p');Tick();nativeTooltipHook=function()error('broken tooltip')end;assert(not BuffTrigger.SetToolTip({},First('p')));Tick();assert(First('p').index==1 and BuffTrigger.SetToolTip({},First('p')))")
 
     def test_actual_group_trigger_forty_units_and_pet_alias_delta(self):
         self.load("Private.IsInRaid=function()return true end;Private.GetNumGroupMembers=function()return 40 end");self.check("for i=1,40 do local u='raid'..i;guids[u]='G'..i;server['G'..i]={HELPFUL={Aura(1000+i)},HARMFUL={}}end;Add('g','group',{groupSubType='group'});Tick();assert(Count('g')==40);for i=1,40 do server['G'..i].HELPFUL[1].applications=8;Emit('UNIT_AURA_DELTA','raid'..i,{updatedAuraInstanceIDs={1000+i}})end;Tick();assert(Count('g')==40);for _,s in pairs(Active('g'))do assert(s.stacks==8 and s.auraInstanceID)end;guids.pet='G1';Add('pet','pet');Tick();server.G1.HELPFUL[1].applications=9;Emit('UNIT_AURA_DELTA','pet',{updatedAuraInstanceIDs={1001}});Tick();assert(First('pet').stacks==9);local hit=false;for _,s in pairs(Active('g'))do if s.GUID=='G1'then assert(s.stacks==9);hit=true end end;assert(hit)")
@@ -259,7 +259,7 @@ class AuraCases:
             self.setUp();self.load();self.check("Add('p');Tick();server.A.HELPFUL[1].applications=7;Emit('UNIT_AURA_DELTA','player',{["+repr(key)+"]=false});Tick();assert(First('p').stacks==7 and First('p').index==1 and not First('p').auraInstanceID)")
 
     def test_false_getter_result_is_malformed_not_removed(self):
-        self.load();self.check("Add('p');Tick();C_UnitAuras.GetAuraDataByAuraInstanceID=function()return false end;Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}});Tick();assert(Count('p')==1 and First('p').index==1)")
+        self.load();self.check("Add('p');Tick();lookupHook=function()return false end;Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}});Tick();assert(Count('p')==1 and First('p').index==1)")
 
     def test_nonfinite_numeric_icon_is_rejected_by_bulk_and_delta(self):
         for value in ['0/0','math.huge','-math.huge']:

@@ -2,8 +2,8 @@
   "schema": 1,
   "addon": "WeakAuras-WotLK",
   "repository": "mortoize/WeakAuras-WotLK",
-  "version": "2026.12.17-Mortoize-RC7",
-  "asset": "WeakAuras-WotLK-2026.12.17-Mortoize-RC7.zip",
+  "version": "2026.12.18-Mortoize-RC1",
+  "asset": "WeakAuras-WotLK-2026.12.18-Mortoize-RC1.zip",
   "roots": [
     "WeakAuras",
     "WeakAurasArchive",
@@ -907,7 +907,7 @@
     "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/THIRD_PARTY.json": "1fbcb38d676d7bbbb9d9758fe1754e8c20d6bc0b42a4ec7e55f465efeb7f10cf",
     "WeakAuras/Libs/LibMortoizeWrathAPI-1.0/LibStub/LibStub.lua": "f378dd3e36f8c6cf6e72bdb79a41171649f59b07d6489ff3e7dab94403a2e9b1"
   },
-  "build_stamp": "2026.12.17-Mortoize-RC7",
+  "build_stamp": "2026.12.18-Mortoize-RC1",
   "build_time_files": [
     "WeakAuras/Init.lua",
     "WeakAuras/Libs/Archivist/Archivist.lua"
@@ -933,6 +933,7 @@
     "Development/test_wrath_timers.py",
     "Development/test_upstream_models.py",
     "Development/test_wrath_aura_review.py",
+    "Development/test_wrath_aura_provider.py",
     "Development/test_wrath_timer_review.py",
     "Development/test_wrath_cleu_review.py",
     "Development/test_wrath_distance.py",
