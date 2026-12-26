@@ -94,3 +94,15 @@ end
 function Steps(times)
  for _,v in ipairs(times)do if type(v)=='table'then Step(unpack(v))else Step(v)end end
 end
+
+-- UI services created by the upstream font bootstrap, separate from timer frames.
+STANDARD_TEXT_FONT="Fonts/FRIZQT__.TTF"
+UIParent={}
+function UIParent:CreateFontString()
+ local font={}
+ function font:Hide()self.hidden=true end
+ function font:SetFont(path,size,flags)self.path=path;self.size=size;self.flags=flags;return true end
+ function font:SetText(value)self.text=value end
+ function font:GetStringHeight()return self.size end
+ return font
+end

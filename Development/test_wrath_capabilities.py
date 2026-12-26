@@ -57,6 +57,14 @@ function methods:SetTexCoord(...)self.uv={...}end
 function methods:SetVertexColor(...)self.color={...}end
 function methods:SetBlendMode(v)self.blend=v end
 function methods:SetDesaturated(v)self.desat=v end
+-- Font bootstrap services; existing pool/timer behavior and assertions stay intact.
+STANDARD_TEXT_FONT='Fonts/FRIZQT__.TTF'
+function methods:SetFont(path,size,flags)self.fontPath=path;self.fontSize=size;self.fontFlags=flags;return true end
+function methods:GetFont()return self.fontPath,self.fontSize,self.fontFlags end
+function methods:SetText(value)self.text=value end
+function methods:GetStringHeight()return self.fontSize end
+function methods:SetTextHeight(value)self.textHeight=value end
+function methods:GetEffectiveScale()return 1 end
 function methods:CreateTexture(_,layer,template,sublayer)
  local t=CreateFrame('Texture',nil,self);t.layer=layer;t.template=template;t.sublayer=sublayer;return t
 end
