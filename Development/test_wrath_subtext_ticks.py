@@ -56,10 +56,15 @@ def prepare(engine, lab=None):
       region:ConfigureTextUpdate()
     end
     function step(remaining)
-      parent.state.expirationTime=Now+remaining
+      -- Advance the clock, not the expiration, in ordinary countdowns.
+      local previous=Now
+      if remaining<=125 then Now=200-remaining end
+      parent.state.expirationTime=remaining<=125 and 200 or Now+remaining
       parent.state.duration=12
       local expected=Private.ReplacePlaceHolders(region.text_text,parent,nil,false,region.subTextFormatters)
       region:FrameTick()
+      Now=previous
+      parent.state.expirationTime=Now+remaining
       assert(text.live==expected,'unexpected text at '..remaining..': '..tostring(text.live)..' vs '..expected)
     end
     configure('p',0,true)
@@ -129,6 +134,96 @@ def spell_icon(engine):
 
 
 class Cases:
+    def test_timer_profile_zero_active_paused_hidden_unknown_and_old_lab(self):
+        spell_icon(self.engine).execute("""
+        local m=MortoizeLabMeter
+        local received={}
+        function m:TextState(uid,kind)
+          assert(uid=='abc');received[#received+1]=kind
+        end
+        ready()
+        assert(not events:HasSubscribers('FrameTick'))
+        for i=1,20 do events:Notify('FrameTick') end
+        assert(#received==1 and received[1]=='zero')
+        parent.state.expirationTime=Now+600;parent.state.duration=600
+        events:Notify('Update');events:Notify('FrameTick');assert(#received==2 and received[2]=='active')
+        m.phaseSample=true
+        events:Notify('FrameTick');assert(received[3]=='active')
+        parent.state.paused=true;parent.state.remaining=6.9
+        events:Notify('Update');assert(received[4]=='paused' and text.live=='6')
+        region:SetVisible(false);assert(received[5]=='hidden')
+        parent.state={show=true,progressType='timed'}
+        region:SetVisible(true);assert(received[6]=='unknown')
+        parent.state.show=false;events:Notify('Update');assert(received[7]=='hidden')
+        m.profile=false;ready();assert(#received==7)
+        m.profile=true;m.TextState=function()error('meter failure')end
+        ready();assert(text.live=='' and not events:HasSubscribers('FrameTick'))
+        m.TextState=nil;parent.state.duration=12;parent.state.expirationTime=Now+12
+        events:Notify('Update');assert(text.live=='12')
+        MortoizeLabMeter=nil;events:Notify('FrameTick');assert(text.live=='12')
+        """)
+
+    def test_army_and_horn_minute_boundaries_and_same_second_changes(self):
+        spell_icon(self.engine).execute("""
+        local function check()
+          local expected=Private.ReplacePlaceHolders('%p',parent,nil,false,region.subTextFormatters)
+          events:Notify('FrameTick')
+          assert(text.live==expected and text.pt[2]==parent.icon)
+        end
+        for _,floor in ipairs({true,false}) do
+          configure('p',0,floor);region:ConfigureSubscribers()
+          for _,duration in ipairs({600,20}) do
+            parent.state={show=true,progressType='timed',duration=duration,expirationTime=1000}
+            Now=1000-duration;events:Notify('Update')
+            local before=counts.text_format_reuse or 0
+            for i=0,duration*12 do
+              Now=1000-duration+i/12;check()
+            end
+            assert(counts.text_format_reuse-before>duration*9)
+            ready();assert(text.live=='' and not events:HasSubscribers('FrameTick'))
+          end
+          parent.state={show=true,progressType='timed',duration=600,expirationTime=1000}
+          events:Notify('Update')
+          for _,remaining in ipairs({120.001,120,119.999,61.001,61,60.999,60.0001,60,59.999,0.1,0,-0.1}) do
+            Now=1000-remaining;check()
+          end
+          Now=900.3;check();check()
+          local n=counts.text_format_reuse
+          parent.state.stacks=2;check()
+          parent.state.modRate=1.5;check()
+          parent.state.expirationTime=1000.1;check()
+          parent.state.duration=300;check()
+          parent.state={show=true,progressType='timed',duration=300,expirationTime=1000.1,stacks=2,modRate=1.5}
+          check()
+          parent.state.paused=true;parent.state.remaining=99.8;check()
+          parent.state.paused=false;check()
+          events:Notify('Update');check()
+          region:SetVisible(false);region:SetVisible(true);check()
+          assert(counts.text_format_reuse==n)
+          check();assert(counts.text_format_reuse==n+1)
+        end
+        """)
+
+    def test_short_timer_state_updates_reset_reuse_and_preserve_custom_text(self):
+        spell_icon(self.engine).execute("""
+        local s=parent.state
+        s.duration=20;s.expirationTime=Now+19.7
+        events:Notify('Update')
+        events:Notify('FrameTick')
+        for _,patch in ipairs({{stacks=2},{modRate=.5},{expirationTime=Now+19.4},{paused=true,remaining=19.2}}) do
+          for k,v in pairs(patch)do s[k]=v end
+          local n=counts.text_format_reuse or 0
+          events:Notify('Update');events:Notify('FrameTick')
+          assert(text.live=='19' and (counts.text_format_reuse or 0)==n)
+          events:Notify('FrameTick');assert(counts.text_format_reuse==n+1)
+        end
+        region.text_text='Cooldown %p';region:ConfigureTextUpdate()
+        region:ConfigureSubscribers()
+        local n=counts.text_format_reuse
+        for i=1,10 do events:Notify('FrameTick') end
+        assert(text.live=='Cooldown 19' and counts.text_format_reuse==n)
+        """)
+
     def test_ready_spell_suspends_only_its_tick_and_restarts_immediately(self):
         spell_icon(self.engine).execute("""
         assert(text.live=='' and writes==1 and not events:HasSubscribers('FrameTick'))

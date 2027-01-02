@@ -155,6 +155,28 @@ local function phaseFinish(m, token)
   if token ~= nil then pcall(rawget(m, "PhaseFinish"), m, token) end
 end
 
+-- This is an observation of an Update, a visibility change or a sampled
+-- tick, not elapsed time. Never wake dormant labels just for profiling.
+function Private.LabTextState(m, uid, state, hidden)
+  local observe = m and rawget(m, "TextState")
+  if type(observe) ~= "function" or type(uid) ~= "string" or uid == "" then return end
+  local kind = "unknown"
+  if hidden or (state and state.show == false) then
+    kind = "hidden"
+  elseif state and state.progressType == "timed" and not state.p then
+    if state.paused then
+      kind = "paused"
+    elseif state.duration == 0 and state.expirationTime == 0 then
+      kind = "zero"
+    elseif type(state.duration) == "number" and state.duration > 0 and state.duration < math.huge
+      and type(state.expirationTime) == "number" and state.expirationTime < math.huge
+      and state.expirationTime > GetTime() then
+      kind = "active"
+    end
+  end
+  pcall(observe, m, uid, kind)
+end
+
 local function modify(parent, region, parentData, data, first)
   region:SetParent(parent)
   local text = region.text;
@@ -281,6 +303,7 @@ local function modify(parent, region, parentData, data, first)
     local UpdateText
     if region.text_text and Private.ContainsAnyPlaceHolders(region.text_text) then
       local lastValue, lastSecond, lastFormatted
+      local lastState, lastExpiration, lastDuration, lastStacks, lastRate, lastPaused
       -- Compile only a single progress placeholder. Qualified rune timers
       -- must read their own trigger, including after a states-table swap.
       local template = region.text_text
@@ -302,10 +325,14 @@ local function modify(parent, region, parentData, data, first)
         local m = tick and Private.LabProfileMeter and Private.LabProfileMeter()
         local phase = m and rawget(m, "phaseSample") == true and type(parentData.uid) == "string"
           and type(rawget(m, "PhaseStart")) == "function" and type(rawget(m, "PhaseFinish")) == "function"
-        local token = phase and phaseStart(m, parentData.uid, "format")
-        local textStr = region.text_text or ""
         local state = parent.state
         if trigger then state = parent.states and parent.states[trigger] end
+        if whole and (not tick or (m and rawget(m, "phaseSample") == true)) then
+          local observer = m or (Private.LabProfileMeter and Private.LabProfileMeter())
+          if observer then Private.LabTextState(observer, parentData.uid, state) end
+        end
+        local token = phase and phaseStart(m, parentData.uid, "format")
+        local textStr = region.text_text or ""
         local reused = false
         local numeric = tick and round and textStr == template and self.subTextFormatters
           and self.subTextFormatters[symbol] == progress
@@ -315,19 +342,29 @@ local function modify(parent, region, parentData, data, first)
           -- Always query the actual progress getter. Pause, refresh, speed,
           -- expiry and trigger switches must affect this very tick.
           local value = Private.dynamic_texts.p.get(state)
-          -- Keep sub-second precision, the 60 -> 1:00 boundary and
-          -- time-point formats on their original path.
-          local second = type(value) == "number" and value > 0 and value <= 60
+          -- Use a different key for 60 ("60") and 60.x ("1:00") in
+          -- floor mode. Decimal and time-point formats never use this cache.
+          local second = type(value) == "number" and value > 0 and value <= 86400
             and value >= threshold and round(value)
-          if second and second == lastSecond then
+          -- Keep the short timer's existing pure integer lookup. Every
+          -- Update resets it, even if the formatted integer did not change.
+          -- For minute formatting, also guard in-place changes before Update.
+          if second and value > 60 then second = -second end
+          if second and second == lastSecond and (second >= 0 or (state == lastState
+            and lastExpiration == state.expirationTime and lastDuration == state.duration
+            and lastRate == state.modRate and lastStacks == state.stacks and lastPaused == state.paused)) then
             textStr, reused = lastFormatted, true
           else
             textStr = progress(value, state, trigger or state.triggernum)
             lastSecond, lastFormatted = second, textStr
+            if second and second < 0 then
+              lastState, lastExpiration, lastDuration = state, state.expirationTime, state.duration
+              lastStacks, lastRate, lastPaused = state.stacks, state.modRate, state.paused
+            end
           end
         else
           textStr = Private.ReplacePlaceHolders(textStr, parent, nil, false, self.subTextFormatters)
-          lastSecond = nil
+          lastSecond, lastState = nil, nil
         end
         local font = text:GetFont()
         -- Stock formats 0 and 99 produce a number, minutes:seconds or
@@ -427,6 +464,12 @@ local function modify(parent, region, parentData, data, first)
 
   function region:ConfigureSubscribers()
     local visible = self:IsShown()
+    if not visible and self.FrameTick and Private.LabProfileMeter then
+      local m = Private.LabProfileMeter()
+      if m and type(self.text_text) == "string" and (self.text_text == "%p" or self.text_text:match("^%%%d+%.p$")) then
+        Private.LabTextState(m, parentData.uid, nil, true)
+      end
+    end
     -- Conditions can alternate two labels (e.g. cooldown and rune grace).
     -- Drop the previous label's subscriptions when it becomes hidden.
     -- The immediate Update below refreshes it when shown again.
