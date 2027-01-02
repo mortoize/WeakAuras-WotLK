@@ -1,3 +1,7 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize
+
+Stable WotLK 3.3.5a maintenance release. Includes the integrated compatibility and text region updates. The original upstream version, authors and credits are preserved.
+
 # WeakAuras-WotLK 2026.12.18-Mortoize-RC1
 
 Javítva a BuffTrigger2 natív aura-cache érvénytelenítése API-csere esetén. Korábban egy továbbra is teljesnek látszó, lecserélt C_UnitAuras namespace/getter mögött a régi instance-ID és auraadat maradhatott. A namespace, a három cache-getter, a unit-kötési függvények és a tooltip-provider cseréje új teljes snapshotot kér a már figyelt GUID/aliasoknak, az eredeti WA tickben.
