@@ -383,7 +383,7 @@ local function UpdateToolTipDataInMatchData(matchData, time)
   return changed
 end
 
-local function UpdateMatchData(time, matchDataChanged, unit, key, filter, name, icon, stacks, debuffClass, duration, expirationTime, unitCaster, isStealable, isBossDebuff, isCastByPlayer, spellId, playerName, sandbox)
+local function UpdateMatchData(time, matchDataChanged, unit, key, filter, name, icon, stacks, debuffClass, duration, expirationTime, unitCaster, isStealable, isBossDebuff, isCastByPlayer, spellId, playerName, sandbox, sampledGUID)
   local records = sandbox and sandbox.records or matchData
   if not records[unit] then
     records[unit] = {}
@@ -519,7 +519,7 @@ local function UpdateMatchData(time, matchDataChanged, unit, key, filter, name, 
 
   data.index = not (WrathAuras and WrathAuras.mode[unit]) and key or nil
   data.auraInstanceID = WrathAuras and WrathAuras.mode[unit] and key or nil
-  data.GUID = WrathAuras and WrathAuras.mode[unit] and UnitGUID(unit) or nil
+  data.GUID = WrathAuras and WrathAuras.mode[unit] and (sampledGUID or UnitGUID(unit)) or nil
   data.time = time
   data.unit = unit
 
@@ -2502,7 +2502,7 @@ do
     return shadow
   end
 
-  local function compareRow(m, data, a, id, binding, filter, time, name, player, revision, exact)
+  local function compareRow(m, data, a, id, binding, filter, time, name, player, revision, exact, fast)
     if not data or data.tooltipUpdated or (a.sourceUnit and a.sourceUnit ~= "player") then return true end
     local owner, refs = next(data.auras)
     local num
@@ -2512,9 +2512,11 @@ do
       local index = GetSubTable(matchDataByTrigger, owner, num, "player")
       if not index or index[id] ~= data or next(index) ~= id or next(index, id) then return true end
     end
+    local key = fast and "row_fast" or "row"
     local canMatch = rawget(m, "CanMatch")
+    if fast and type(canMatch) ~= "function" then return nil end
     if type(canMatch) == "function" then
-      local ready, allowed = pcall(canMatch, m)
+      local ready, allowed = pcall(canMatch, m, key)
       if not ready then return false end
       if allowed ~= true then return nil end
     end
@@ -2531,6 +2533,14 @@ do
       return before
     end
     local function candidate()
+      -- Profile only. Retain the full updater, including invalidation and
+      -- reverse links. Reuse player facts sampled once for this bound pass.
+      if fast then
+        after = UpdateMatchData(time, right.changed, "player", id, filter, a.name, a.icon, a.applications,
+          FixDebuffClass(a.dispelName), a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
+          false, a.sourceUnit and player or false, a.spellId, name, right, binding.guid)
+        return after
+      end
       local skip, _, cache = decision(right.row, a, id, binding, time, name, player, revision, exact, right.reverse)
       if skip then
         right.row.time = time
@@ -2542,7 +2552,7 @@ do
       end
       return after
     end
-    local ok, equal = pcall(m.Matched, m, "WA", "row", baseline, candidate)
+    local ok, equal = pcall(m.Matched, m, "WA", key, baseline, candidate)
     if ok and equal == nil then return nil end
     if not ok or not equal or before == nil or before ~= after or binding.entry.revision ~= revision
       or next(left.changed) ~= next(right.changed) then return false end
@@ -2559,7 +2569,11 @@ do
         return false
       end
     end
-    Private.LabCount(m, before and "row_changed" or "row_same")
+    if fast then
+      Private.LabCount(m, before and "fast_changed" or "fast_same")
+    else
+      Private.LabCount(m, before and "row_changed" or "row_same")
+    end
     return true
   end
 
@@ -2568,9 +2582,13 @@ do
     local revision = entry.revision
     local m = labMeter()
     local name, player
-    if narrow and m and m.mode ~= "baseline" and not entry.labBlocked and not binding.watchChanged
+    local fast = narrow and m and m.mode == "baseline" and rawget(m, "profile") == true
+      and type(rawget(m, "Matched")) == "function" and type(rawget(m, "CanMatch")) == "function"
+    if narrow and m and (fast or m.mode ~= "baseline") and not entry.labBlocked and not binding.watchChanged
       and entry.comparableRevision == revision
-      and (binding.revisions[filter] == revision - 1
+      -- The shadow always runs the full updater on an existing row. A
+      -- delta + legacy read may advance two revisions in baseline mode.
+      and ((fast and binding.revisions[filter] ~= nil) or binding.revisions[filter] == revision - 1
         or (entry.pairedRevision == revision and binding.revisions[filter] == revision - 2)) then
       name, player = GetUnitName(unit, false), IsCasterPlayer(unit)
     end
@@ -2581,20 +2599,22 @@ do
       for id in pairs(current) do if not entry.filters[filter][id] then self:Remove(unit, filter, id) end end
     end
     local rows, skipped, watched, cached = 0, 0, 0, 0
-    local matched = name and m.mode == "verify" and rawget(m, "matched") == true
+    local matched = name and (fast or (m.mode == "verify" and rawget(m, "matched") == true))
       and type(rawget(m, "Matched")) == "function" and entry.rowBlocked ~= session(m)
     for id, a in pairs(entry.filters[filter]) do
       local skip, referenced, cache
       if name and current and not entry.labBlocked then
         if matched then
-          matched = compareRow(m, current[id], a, id, binding, filter, time, name, player, revision, exact)
+          matched = compareRow(m, current[id], a, id, binding, filter, time, name, player, revision, exact, fast)
           if matched == false then
-            Private.LabCount(m, "row_diff")
+            Private.LabCount(m, fast and "fast_diff" or "row_diff")
             entry.rowBlocked = session(m)
           end
         end
-        skip, referenced, cache = decision(current[id], a, id, binding, time, name, player,
-          revision, exact, matchDataByTrigger)
+        if not fast then
+          skip, referenced, cache = decision(current[id], a, id, binding, time, name, player,
+            revision, exact, matchDataByTrigger)
+        end
       end
       if skip and m.mode == "candidate" then
         current[id].time = time
@@ -2653,8 +2673,11 @@ do
     if not binding then return false end
     if binding.revisions[filter] ~= binding.entry.revision then
       local m = labMeter()
-      local narrow = m and m.mode ~= "baseline" and unit == "player"
-        and not (nameGroup or spellGroup or generalGroup or general) and simple(names) and simple(spells)
+      -- The shadow-only profile never calls watchers. Keep the stricter
+      -- trigger eligibility for the live candidate and its verifier.
+      local narrow = m and unit == "player" and (m.mode == "baseline" and rawget(m, "profile") == true
+        or m.mode ~= "baseline" and not (nameGroup or spellGroup or generalGroup or general)
+          and simple(names) and simple(spells))
       local ok = measured("project", self.Project, self, time, unit, filter, binding, function(a, id)
         CheckScanFuncs(names and names[a.name], unit, filter, id)
         CheckScanFuncs(nameGroup and nameGroup[a.name], unit, filter, id)

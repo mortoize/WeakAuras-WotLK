@@ -76,15 +76,56 @@ local function combatLogLibrary()
   end
 end
 
+-- Diagnostic only. The live adapter always reads first. Compare a replay
+-- (including unpack) to a second, protected direct read in the same callback.
+-- Event arguments stay local to WA and never enter meter records.
+local function directTuple(ok, timestamp, kind, hidden, src, srcName, srcFlags, srcRaid,
+    dst, dstName, dstFlags, dstRaid, ...)
+  if not ok or type(hidden) ~= "boolean" or not flag(srcRaid) or not flag(dstRaid) then return end
+  return pack(timestamp, kind, src, srcName, srcFlags, dst, dstName, dstFlags, ...)
+end
+
+local function profileDirect(m, ...)
+  local ready, allowed = pcall(m.CanMatch, m, "cleu_direct")
+  if not ready then Private.LabCount(m, "direct_error"); return end
+  if allowed ~= true then return end
+  local getter = rawget(_G, "CombatLogGetCurrentEventInfo")
+  if type(getter) ~= "function" then
+    local ns = rawget(_G, "C_CombatLog")
+    getter = type(ns) == "table" and rawget(ns, "GetCurrentEventInfo")
+  end
+  if type(getter) ~= "function" then Private.LabCount(m, "direct_missing"); return end
+  local legacy, left, right = pack(...)
+  local function baseline()
+    left = pack(unpack(legacy, 1, legacy.n))
+    return true
+  end
+  local function candidate()
+    right = directTuple(pcall(getter))
+    return right ~= nil
+  end
+  local ok, equal = pcall(m.Matched, m, "WA", "cleu_direct", baseline, candidate)
+  if ok and equal == nil then return end
+  if not ok or not left or not right then Private.LabCount(m, "direct_error"); return end
+  if equal ~= true or left.n ~= right.n then Private.LabCount(m, "direct_diff"); return end
+  for i = 1, left.n do
+    if not rawequal(left[i], right[i]) then Private.LabCount(m, "direct_diff"); return end
+  end
+  Private.LabCount(m, "direct_ok")
+end
+
 function Private.GetCombatLogEventInfo(...)
   local count = select("#", ...)
   if count < 8 then return end
   local m = Private.GetLabMeter()
+  local profile = m and m.mode == "baseline" and rawget(m, "profile") == true
+    and type(rawget(m, "CanMatch")) == "function" and type(rawget(m, "Matched")) == "function"
   local library = combatLogLibrary()
   if library and type(rawget(library, "GetCombatLogEventInfo")) == "function" then
     local capability = rawget(library, "GetCapability")
     if type(capability) ~= "function" then
       if m then Private.LabCount(m, "cleu_fallback") end
+      if profile then profileDirect(m, ...) end
       return ...
     end
     local ok, status, provider = pcall(capability, library, "combatlog")
@@ -93,10 +134,12 @@ function Private.GetCombatLogEventInfo(...)
     -- Capability is read each time so late native install/removal is visible.
     if not ok or status ~= "available" or provider ~= "native" then
       if m then Private.LabCount(m, "cleu_fallback") end
+      if profile then profileDirect(m, ...) end
       return ...
     end
     if m then Private.LabCount(m, "cleu_normalize") end
     local result = pack(pcall(library.GetCombatLogEventInfo, library, ...))
+    if profile then profileDirect(m, ...); profile = false end
     if result[1] and result.n == count + 1 then
       local matches = true
       for index = 1, count do
@@ -109,6 +152,7 @@ function Private.GetCombatLogEventInfo(...)
     end
   end
   if m then Private.LabCount(m, "cleu_fallback") end
+  if profile then profileDirect(m, ...) end
   return ...
 end
 
