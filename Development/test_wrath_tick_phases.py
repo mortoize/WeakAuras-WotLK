@@ -55,6 +55,31 @@ class Cases:
         f(state,'FRAME_UPDATE');assert(not state.nativeDistance and counts.distance_seed==1)
         """)
 
+    def test_range_reader_overrides_and_live_thresholds(self):
+        self.world().execute(METER + """
+        local state={}
+        local f=BuildRange('target','<=','8')
+        local stock=WeakAuras.GetRange
+        local n=0
+        m.rangeDetail=true
+        WeakAuras.GetRange=function(unit,visible)
+          assert(unit=='target' and visible==true)
+          n=n+1
+          if n%2==1 then return nil,8 end
+          return 8,9
+        end
+        for i=1,20 do
+          m.phaseSample=i<=10
+          assert((not not f(state,'FRAME_UPDATE'))==(i%2==1))
+        end
+        assert(n==20 and #World.rangeCalls==0 and state.minRange==0)
+        WeakAuras.GetRange=stock
+        WeakAuras.GetWrathDisplayDistanceFields=nil
+        WeakAuras.GetWrathDisplayDistance=function()return {distance3D=85,kind='custom',sampleTime=12} end
+        assert(f(state,'FRAME_UPDATE') and #World.rangeCalls==1)
+        assert(state.nativeDistance==85 and state.nativeDistanceKind=='custom')
+        """)
+
     def test_scalar_replay_has_no_reader_or_dispatch_side_effects(self):
         self.world().execute(METER + """
         m.phaseSample=true;m.rangePairs=true
@@ -87,7 +112,7 @@ class Cases:
           GetUnitTalentSpec=function()
             World.reads=World.reads+1;return 0,10,World.frost,5
           end}
-        UnitClass=function()return 'Death Knight','DEATHKNIGHT' end
+        UnitClass=function()World.classes=(World.classes or 0)+1;return 'Death Knight','DEATHKNIGHT' end
         World.reads=0;World.frost=15;World.role='melee'
         """)
         lua.execute((fixture.ROOT/'WeakAuras/LibSpecializationWrapper.lua').read_text('utf-8-sig'),
@@ -117,7 +142,7 @@ class Cases:
         assert(s.npcId==tostring(0xA1234))
         s.changed=false
         for i=1,100 do assert(f(s,'FRAME_UPDATE','player') and not s.changed) end
-        assert(World.reads==101)
+        assert(World.reads==101 and World.classes==101 and s.class=="DEATHKNIGHT")
         World.frost=3;World.role='tank';value=24;mark=1;kind=0;cost=9
         World.guids.player='P00000000002'
         assert(f(s,'FRAME_UPDATE','player') and s.changed and s.power==24 and s.cost==8)

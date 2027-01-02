@@ -276,3 +276,14 @@ requires two fresh position pairs. Both heading reads remain mandatory.
 Failure invalidates the target display entry except for unsupported geometry.
 The display-only 100 ms window never authorizes stale orientation. No paired
 sample, report, saved variable or public result includes raw coordinates.
+
+## RC10
+
+range_bounds still times one live call. The stock path goes straight to
+LibRangeCheck and the public override path calls the replacement. The
+private RangeState helper returns live bounds followed by optional display
+fields. A missing native reader does not disable bounds. Power reuses the
+class read in the current evaluation only. Fixed CLEU and FRAME_UPDATE
+profiling labels retain the existing scopes. Ready stock single-trigger
+Cooldown Progress (Spell) icon %p labels may release FrameTick after a
+confirmed empty 0/0 state. Update remains subscribed to resume on change.

@@ -18,4 +18,4 @@
 
 ModelPaths.lua
 
-## X-Mortoize-Release: 2027.01.02-Mortoize-RC9
+## X-Mortoize-Release: 2027.01.02-Mortoize-RC10

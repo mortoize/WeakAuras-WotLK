@@ -1,3 +1,15 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC10
+
+Range Check resolves live hitbox bounds and optional display geometry in a
+single helper. Legacy bounds still decide every threshold on every frame.
+Power shares a class lookup with specialization for the stock provider.
+Combat log and frame event dispatch reuse fixed profiler labels.
+
+Ready single-spell icons can stop ticking their stock %p label once cleared.
+A state update resumes the timer. Custom templates and charge tracking retain
+their existing updates. No aura reimport or new client API is required.
+Live timing and raid effects still need in-game measurement.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize-RC9
 
 Target direction and display distance can share validated native geometry

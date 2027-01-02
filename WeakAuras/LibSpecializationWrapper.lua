@@ -23,11 +23,12 @@ Private.LibSpecWrapper = {
   CheckGlyphForUnit = function(_, _) end,
 }
 
+local resolvePower
 if LibSpec then
-  local function ResolveSpecForUnit(unit, role)
+  local function ResolveSpecForUnit(unit, role, knownClass)
     if not unit then return end
 
-    local class = select(2, UnitClass(unit))
+    local class = knownClass or select(2, UnitClass(unit))
     local specIDsByTree = class and Private.specIDByClassAndTree[class]
     if not specIDsByTree then return end
 
@@ -47,6 +48,13 @@ if LibSpec then
       return 104
     end
     return specID
+  end
+
+  -- Share a class lookup within one evaluation only.
+  resolvePower = function(unit)
+    local role = LibSpec:GetUnitRole(unit)
+    local class = unit and select(2, UnitClass(unit))
+    return ResolveSpecForUnit(unit, role, class), role, class
   end
 
   function Private.LibSpecWrapper.Register(f)
@@ -92,10 +100,12 @@ end
 -- same talent tree in both calls. Do it once, preserving replacement readers.
 local spec, specRole = Private.LibSpecWrapper.SpecForUnit, Private.LibSpecWrapper.SpecRolePositionForUnit
 function Private.ExecEnv.PowerSpec(unit)
-  if WeakAuras.SpecForUnit == spec and WeakAuras.SpecRolePositionForUnit == specRole then
-    return specRole(unit)
+  if resolvePower and WeakAuras.SpecForUnit == spec and WeakAuras.SpecRolePositionForUnit == specRole then
+    return resolvePower(unit)
   end
-  return WeakAuras.SpecForUnit(unit), select(2, WeakAuras.SpecRolePositionForUnit(unit))
+  local id = WeakAuras.SpecForUnit(unit)
+  local _, role = WeakAuras.SpecRolePositionForUnit(unit)
+  return id, role
 end
 
 -- Cache the derived string only. Vehicle and unit swaps change the raw

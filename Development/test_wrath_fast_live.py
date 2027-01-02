@@ -9,6 +9,20 @@ import wrath_cleu_fixture as cleu
 
 
 class Cases:
+    def test_fixed_and_composed_profile_scopes(self):
+        cleu.vm(self.engine).execute("""
+        local stack={}
+        local log={}
+        Private.StartProfileSystem=function(k) stack[#stack+1]=k;log[k]=(log[k] or 0)+1 end
+        Private.StopProfileSystem=function(k) assert(stack[#stack]==k);stack[#stack]=nil end
+        Test.Add('a','SPELL_DAMAGE')
+        Test.Ingress(Test.Legacy('SPELL_DAMAGE',133,'Spell',4,125,nil,false,nil))
+        Private.ScanEvents("FRAME_UPDATE")
+        Private.ScanEvents("TEST_EVENT:variant")
+        assert(#stack==0 and log["generictrigger COMBAT_LOG_EVENT_UNFILTERED"]==2)
+        assert(log["generictrigger FRAME_UPDATE"]==1 and log["generictrigger TEST_EVENT"]==1)
+        """)
+
     def test_live_complete_callbacks_no_getter_no_duplicate_dispatch(self):
         lua = cleu.vm(self.engine)
         lua.execute("""

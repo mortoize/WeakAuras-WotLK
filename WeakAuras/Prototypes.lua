@@ -39,16 +39,40 @@ end
 
 -- Measure only generated Range Check bounds, never other GetRange users.
 -- The live hitbox library is called exactly once, even in paired sessions.
-function Private.ExecEnv.RangeBounds(unit)
-  local m = rawget(_G, "MortoizeLabMeter") and Private.GetLabMeter()
-  if not m or rawget(m, "rangeDetail") ~= true or rawget(m, "phaseSample") ~= true then
-    return WeakAuras.GetRange(unit, true)
+local stockGetRange = WeakAuras.GetRange
+function Private.ExecEnv.RangeState(unit)
+  local m = rawget(_G, "MortoizeLabMeter")
+  local reader = WeakAuras.GetRange
+  local low, high
+  if type(m) == "table" and rawget(m, "rangeDetail") == true
+      and rawget(m, "phaseSample") == true and Private.GetLabMeter() == m then
+    local token = Private.LabStart(m, "range_bounds")
+    local ok
+    if reader == stockGetRange then
+      ok, low, high = pcall(LibRangeCheck.GetRange, LibRangeCheck, unit, true)
+    else
+      ok, low, high = pcall(reader, unit, true)
+    end
+    Private.LabFinish(m, "range_bounds", token)
+    if not ok then error(low, 0) end
+  elseif reader == stockGetRange then
+    low, high = LibRangeCheck:GetRange(unit, true)
+  else
+    low, high = reader(unit, true)
   end
-  local token = Private.LabStart(m, "range_bounds")
-  local ok, low, high = pcall(WeakAuras.GetRange, unit, true)
-  Private.LabFinish(m, "range_bounds", token)
-  if not ok then error(low, 0) end
-  return low, high
+
+  -- Resolve both live readers here so generated code crosses the sandbox once.
+  -- Display geometry never participates in the threshold decision.
+  local fields = WeakAuras.GetWrathDisplayDistanceFields
+  if type(fields) == "function" then
+    return low or 0, high or 999, fields(unit)
+  end
+  local display = WeakAuras.GetWrathDisplayDistance
+  local sample = type(display) == "function" and display(unit)
+  if sample then
+    return low or 0, high or 999, sample.distance3D, sample.kind, sample.sampleTime
+  end
+  return low or 0, high or 999
 end
 
 function WeakAuras.CheckRange(unit, range, operator)
@@ -3002,7 +3026,9 @@ Private.event_prototypes = {
       end
 
       if trigger.unit == "player" or trigger.unit == "group" or trigger.unit == "raid" or trigger.unit == "party" then
-        table.insert(ret, "local powerSpec, powerRole = Private.ExecEnv.PowerSpec(unit)\n")
+        table.insert(ret, "local powerSpec, powerRole, powerClass = Private.ExecEnv.PowerSpec(unit)\n")
+      else
+        table.insert(ret, "local powerClass\n")
       end
       return table.concat(ret)
     end,
@@ -3203,7 +3229,7 @@ Private.event_prototypes = {
         name = "class",
         display = L["Class"],
         type = "select",
-        init = "select(2, UnitClass(unit))",
+        init = "powerClass or select(2, UnitClass(unit))",
         values = "class_types",
         store = true,
         conditionType = "select"
@@ -8604,19 +8630,7 @@ Private.event_prototypes = {
       trigger.unit = trigger.unit or "target";
       local ret = [=[
           local unit = %q;
-          local WeakAuras = WeakAuras;
-          local min, max = Private.ExecEnv.RangeBounds(unit);
-          local nativeDistance, nativeDistanceKind, nativeDistanceSampleTime;
-          if type(WeakAuras.GetWrathDisplayDistanceFields) == "function" then
-            nativeDistance, nativeDistanceKind, nativeDistanceSampleTime = WeakAuras.GetWrathDisplayDistanceFields(unit);
-          elseif type(WeakAuras.GetWrathDisplayDistance) == "function" then
-            local sample = WeakAuras.GetWrathDisplayDistance(unit);
-            if sample then
-              nativeDistance, nativeDistanceKind, nativeDistanceSampleTime = sample.distance3D, sample.kind, sample.sampleTime;
-            end
-          end
-          min = min or 0;
-          max = max or 999;
+          local min, max, nativeDistance, nativeDistanceKind, nativeDistanceSampleTime = Private.ExecEnv.RangeState(unit);
           local triggerResult = true;
       ]=]
       if (trigger.use_range) then

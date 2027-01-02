@@ -1038,22 +1038,24 @@ end
 ---@param arg2? any
 ---@param ... any
 function Private.ScanEvents(event, arg1, arg2, ...)
-  local system = getGameEventFromComposedEvent(event)
-  Private.StartProfileSystem("generictrigger " .. system)
+  local system = event == "COMBAT_LOG_EVENT_UNFILTERED" and "generictrigger COMBAT_LOG_EVENT_UNFILTERED"
+    or event == "FRAME_UPDATE" and "generictrigger FRAME_UPDATE"
+    or "generictrigger " .. getGameEventFromComposedEvent(event)
+  Private.StartProfileSystem(system)
   local event_list = loaded_events[event];
   if (not event_list) then
-    Private.StopProfileSystem("generictrigger " .. system)
+    Private.StopProfileSystem(system)
     return
   end
   if(event == "COMBAT_LOG_EVENT_UNFILTERED") then
     event_list = event_list[arg2];
     if (not event_list) then
-      Private.StopProfileSystem("generictrigger " .. system)
+      Private.StopProfileSystem(system)
       return;
     end
   end
   Private.ScanEventsInternal(event_list, event, arg1, arg2, ...);
-  Private.StopProfileSystem("generictrigger " .. system)
+  Private.StopProfileSystem(system)
 end
 
 function WeakAuras.ScanEvents(event, arg1, arg2, ...)
@@ -1372,7 +1374,9 @@ end
 
 function HandleEvent(frame, event, ...)
   local arg1 = ...
-  Private.StartProfileSystem("generictrigger " .. event);
+  local profile = event == "COMBAT_LOG_EVENT_UNFILTERED" and "generictrigger COMBAT_LOG_EVENT_UNFILTERED"
+    or "generictrigger " .. event
+  Private.StartProfileSystem(profile);
   if event == "NAME_PLATE_UNIT_ADDED" then
     nameplateExists[arg1] = true
   elseif event == "NAME_PLATE_UNIT_REMOVED" then
@@ -1387,7 +1391,7 @@ function HandleEvent(frame, event, ...)
       -- Complete supplied callbacks already identify the interested subtype. Do
       -- not capture/normalize a native payload which no loaded trigger uses.
       local filterStart = m and Private.LabStart(m, "cleu_filter")
-      local subevent = select(2, ...)
+      local _, subevent = ...
       local short = select("#", ...) < 8
       local interested = short or type(subevent) ~= "string"
         or (loaded_events[event] and loaded_events[event][subevent])
@@ -1429,7 +1433,7 @@ function HandleEvent(frame, event, ...)
     end,
     4);  -- Data not available
   end
-  Private.StopProfileSystem("generictrigger " .. event);
+  Private.StopProfileSystem(profile);
 end
 
 -- End the adapter sample before dispatch. Direct varargs keep nil holes and
