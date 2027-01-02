@@ -232,3 +232,28 @@ reads, CLEU ordering, geometry and cooldown pass boundaries. The simulated
 No in-game speedup or raid acceptance is claimed. Validate with Lua Lab
 baseline and candidate sessions under the same workload, then run verify
 separately. No display import is required.
+
+## RC7 frame work
+
+A direction read seeds only the existing display entry for the same
+player and target with a newer stable sample and original readers.
+The following display lookup still validates identity, visibility,
+time and reader identity. Range bounds and Power values remain live
+every frame. Event-only updates would risk stale form, vehicle, raid
+marker, position and role observations. Spell cost changes stay event
+driven. Stock Power resolves specialization and role together. One
+derived player NPC ID string is cached by the current GUID.
+
+Meters declaring loopMetrics receive distance_seed, power_quiet and
+range_quiet. Quiet frames skip empty activation after a full trigger
+check and still validate or repair a cost overlay. On sampled cache
+hits with rangePairs, range_pair compares a copied record (A) with
+direct scalar extraction (B). WA checks distance3D, kind and sampleTime
+after timing (range_ok, range_error, range_diff). Neither callback reads
+a unit or mutates a state. Sampled range phase totals include this
+diagnostic overhead. These timings do not benchmark LibRangeCheck.
+
+Single %p and %N.p timed text retain live progress and subsecond
+precision. Guarded floor/ceil reuse applies through 60 seconds with
+the configured threshold and stock marker handling. Verify current
+CENTER icon and CENTER/INNER_CENTER bar geometry on each tick.

@@ -24,6 +24,130 @@ class Cases:
         Private.GetErrorHandlerId=function()return function()errors=errors+1 end end
         """)
 
+    def world(self):
+        case = distance.Cases()
+        case.engine = self.engine
+        return case.consumer_vm()
+
+    def test_direction_feeds_only_valid_active_target_distance(self):
+        self.world().execute(METER + """
+        m.loopMetrics=true
+        GetPlayerFacing=function()return 0 end
+        local f=BuildRange('target','<=','80')
+        local state={}
+        assert(f(state,'FRAME_UPDATE') and World.positionReads==4)
+        World.clock=101
+        World.positions.target={0,6,8,0}
+        local dir=WeakAuras.GetWrathTargetDirection()
+        assert(dir.distance3D==10 and counts.distance_seed==1)
+        dir.distance3D=0;dir.sampleTime=200
+        assert(f(state,'FRAME_UPDATE') and World.positionReads==8 and state.nativeDistance==10)
+        World.visible.player=false
+        f(state,'FRAME_UPDATE');assert(state.nativeDistance==nil)
+        World.visible.player=true
+        f(state,'FRAME_UPDATE');assert(World.positionReads==12)
+        World.clock=102;World.guids.target='B'
+        WeakAuras.GetWrathTargetDirection()
+        assert(counts.distance_seed==1)
+        f(state,'FRAME_UPDATE');assert(World.positionReads==20)
+        World.clock=103;Private.GetWrathUnitDistance=function()return nil end
+        WeakAuras.GetWrathTargetDirection()
+        f(state,'FRAME_UPDATE');assert(not state.nativeDistance and counts.distance_seed==1)
+        """)
+
+    def test_scalar_replay_has_no_reader_or_dispatch_side_effects(self):
+        self.world().execute(METER + """
+        m.phaseSample=true;m.rangePairs=true
+        function m:CanMatch(key)assert(key=='range_pair');return true end
+        function m:Matched(tag,key,a,b)
+          assert(tag=='WA' and key=='range_pair')
+          return b()==a()
+        end
+        local f=BuildRange('target','<=','80')
+        local state={}
+        for i=1,10 do assert(f(state,'FRAME_UPDATE') and state.nativeDistance==13) end
+        assert(counts.range_ok==9 and #World.rangeCalls==10 and World.positionReads==4)
+        m.Matched=function()error('diagnostic')end
+        assert(f(state,'FRAME_UPDATE') and counts.range_error==1)
+        m.Matched=function(_,_,_,a,b)a();b();return false end
+        assert(f(state,'FRAME_UPDATE') and counts.range_diff==1)
+        m.phaseSample=false;f(state,'FRAME_UPDATE')
+        m.phaseSample=true;m.rangePairs=nil;f(state,'FRAME_UPDATE')
+        assert(counts.range_diff==1 and World.positionReads==4)
+        """)
+
+    def test_generated_dk_cost_live_role_mark_and_provider_replacement(self):
+        lua=self.world()
+        lua.execute("""
+        Private.ExecEnv={ParseNameCheck=function()end,ParseStringCheck=function()end}
+        Private.specIDByClassAndTree={DEATHKNIGHT={250,251,252}}
+        WeakAuras.IsLibsOK=function()return true end
+        WeakAuras.LGT={RegisterCallback=function()end,
+          GetUnitRole=function()return World.role end,
+          GetUnitTalentSpec=function()
+            World.reads=World.reads+1;return 0,10,World.frost,5
+          end}
+        UnitClass=function()return 'Death Knight','DEATHKNIGHT' end
+        World.reads=0;World.frost=15;World.role='melee'
+        """)
+        lua.execute((fixture.ROOT/'WeakAuras/LibSpecializationWrapper.lua').read_text('utf-8-sig'),
+                    'WeakAuras',lua.globals().Private)
+        code = (fixture.ROOT / 'WeakAuras/Prototypes.lua').read_text('utf-8-sig')
+        lua.execute("""
+        local constants={};local L=WeakAuras.L;WeakAuras.newFeatureString=""
+        local unitHelperFunctions={SpecificUnitCheck=function()return "local specificUnitCheck=true\\n" end}
+        local definitions={
+        """ + fixture.section(code, '  ["Power"] = {', '  ["Combat Log"] = {') + """
+        }
+        local t={unit="player",use_showCost=true,use_powertype=false,powertype=0}
+        local f=assert(loadstring(Construct(definitions.Power,t)))()
+        local value,kind,mark,cost=10,6,0,8
+        UnitPower=function()return value end
+        UnitPowerMax=function()return 100 end
+        UnitPowerType=function()return kind end
+        GetRaidTargetIndex=function()return mark end
+        WeakAuras.UnitNameWithRealm=function()return 'test','' end
+        WeakAuras.GetSpellCost=function()return cost end
+        WeakAuras.GetPlayerReaction=function()return 'friendly' end
+        WeakAuras.UnitExistsFixed=UnitExists
+        World.guids.player='P000000A1234'
+        local s={}
+        assert(f(s,'UNIT_SPELLCAST_START','player'))
+        assert(s.cost==8 and s.power==10 and s.specId==251 and s.role=='melee')
+        assert(s.npcId==tostring(0xA1234))
+        s.changed=false
+        for i=1,100 do assert(f(s,'FRAME_UPDATE','player') and not s.changed) end
+        assert(World.reads==101)
+        World.frost=3;World.role='tank';value=24;mark=1;kind=0;cost=9
+        World.guids.player='P00000000002'
+        assert(f(s,'FRAME_UPDATE','player') and s.changed and s.power==24 and s.cost==8)
+        assert(s.powertype==0 and s.npcId=='2' and s.role=='tank' and s.specId==250 and s.raidMarkIndex==1)
+        assert(f(s,'WA_UNIT_QUEUED_SPELL_CHANGED','player') and s.cost==9)
+        WeakAuras.SpecForUnit=function()return 333 end
+        assert(f(s,'FRAME_UPDATE','player') and s.specId==333 and s.role=='tank')
+        World.exists.player=false
+        assert(not f(s,'FRAME_UPDATE','player'))
+        """)
+
+    def test_quiet_frames_repair_overlay_and_keep_custom_callbacks(self):
+        self.lua.execute("""
+        MortoizeLabMeter.loopMetrics=true
+        local overlay=function(_,state)return 'back',state.cost end
+        local p={statesParameter='unit',trigger={event='Power',unit='player'},
+              frameProjection='power_quiet', powerCostOverlay=overlay,overlayFuncs={overlay},
+              triggerFunc=function(s)s.cost=7;return true end}
+        local s={}
+        local function run()return Test.run(s,p,'power',1,'FRAME_UPDATE')end
+        assert(run())
+        s[''].changed=false
+        assert(not run() and counts.power_quiet==1)
+        s[''].additionalProgress[1].width=3
+        assert(run() and s[''].additionalProgress[1].width==7)
+        s[''].changed=false
+        p.overlayFuncs[1]=function()return 'back',11 end
+        assert(run() and s[''].additionalProgress[1].width==11)
+        """)
+
     def test_scoped_power_range_and_overlay(self):
         self.lua.execute("""
         local range={statesParameter='one',trigger={event='Range Check'}}
@@ -79,6 +203,7 @@ class Cases:
     def test_generated_power_primary_check_and_live_reads(self):
         code = (fixture.ROOT / 'WeakAuras/Prototypes.lua').read_text('utf-8-sig')
         self.lua.execute("""
+        Private.ExecEnv={PowerSpec=function()return nil,nil end}
         local constants={};local L=WeakAuras.L;WeakAuras.newFeatureString=""
         local unitHelperFunctions={SpecificUnitCheck=function()return "" end}
         local definitions={

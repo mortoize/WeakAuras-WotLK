@@ -88,6 +88,27 @@ if LibSpec then
   LibSpec.RegisterCallback(Private.LibSpecWrapper, "LibGroupTalents_RoleChange", "CallbackHandler")
 end
 
+-- Power needs both values on every frame. The stock wrapper resolves the
+-- same talent tree in both calls. Do it once, preserving replacement readers.
+local spec, specRole = Private.LibSpecWrapper.SpecForUnit, Private.LibSpecWrapper.SpecRolePositionForUnit
+function Private.ExecEnv.PowerSpec(unit)
+  if WeakAuras.SpecForUnit == spec and WeakAuras.SpecRolePositionForUnit == specRole then
+    return specRole(unit)
+  end
+  return WeakAuras.SpecForUnit(unit), select(2, WeakAuras.SpecRolePositionForUnit(unit))
+end
+
+-- Cache the derived string only. Vehicle and unit swaps change the raw
+-- key, and other units never overwrite the player entry.
+local playerGUID, playerID
+function Private.ExecEnv.PowerNpcID(unit)
+  local guid = UnitGUID(unit) or ""
+  if unit == "player" and guid == playerGUID then return playerID end
+  local id = tostring(tonumber(string.sub(guid, 8, 12), 16) or "")
+  if unit == "player" then playerGUID, playerID = guid, id end
+  return id
+end
+
 -- Export for GenericTrigger
 WeakAuras.SpecForUnit = Private.LibSpecWrapper.SpecForUnit
 WeakAuras.SpecRolePositionForUnit = Private.LibSpecWrapper.SpecRolePositionForUnit

@@ -24,6 +24,7 @@ class Cases:
         local definitions={
         """+code+"""
         }
+        Private.ExecEnv={PowerSpec=function()return nil,nil end}
         local p=definitions.Power
         local t={unit='player',event='Power',use_showCost=true}
         local events=p.events(t)

@@ -725,6 +725,22 @@ local function reportTriggerError(id, number, ignore, key, message)
   if not ignore then Private.GetErrorHandlerId(id, L[key]:format(number))(message) end
 end
 
+-- A generated trigger has already evaluated every live field and filter.
+-- Skip the empty activation only when no duration/property callback can run.
+-- A cost overlay still needs its live output checked, including repair.
+local function quietProjection(data, state, meter)
+  if state.changed or data.duration or data.durationFunc
+    or data.nameFunc or data.iconFunc or data.textureFunc or data.stacksFunc then return false end
+  if data.overlayFuncs then
+    if not data.powerCostOverlay or data.overlayFuncs[1] ~= data.powerCostOverlay
+      or data.overlayFuncs[2] then return false end
+    RunOverlayFuncs(data, state)
+  end
+  state.changed = state.changed or false
+  if meter and rawget(meter, "loopMetrics") == true then Private.LabCount(meter, data.frameProjection) end
+  return true
+end
+
 local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2, ...)
   local optionsEvent = event == "OPTIONS";
   local meter = not optionsEvent and Private.LabProfileMeter()
@@ -839,7 +855,9 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
             state.changed = true
             updateTriggerState = true
           end
-          if(Private.ActivateEvent(id, triggernum, data, state)) then
+          if data.frameProjection and event == "FRAME_UPDATE" and quietProjection(data, state, meter) then
+            updateTriggerState = state.changed
+          elseif Private.ActivateEvent(id, triggernum, data, state) then
             updateTriggerState = true
           end
         else
@@ -868,7 +886,9 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
         end
 
         local errorHandler = (optionsEvent and data.ignoreOptionsEventErrors) and ignoreErrorHandler or nil
-        if Private.ActivateEvent(id, triggernum, data, state, errorHandler) then
+        if data.frameProjection and event == "FRAME_UPDATE" and quietProjection(data, state, meter) then
+          updateTriggerState = state.changed
+        elseif Private.ActivateEvent(id, triggernum, data, state, errorHandler) then
           updateTriggerState = true;
         end
       else
@@ -2100,6 +2120,9 @@ function GenericTrigger.Add(data, region)
           subevents = trigger_subevents,
           durationFunc = durationFunc,
           overlayFuncs = overlayFuncs,
+          frameProjection = prototype and not (duration or durationFunc or nameFunc or iconFunc or textureFunc or stacksFunc)
+            and (prototype == event_prototypes.Power and trigger.unit == "player" and "power_quiet"
+              or prototype == event_prototypes["Range Check"] and "range_quiet"),
           powerCostOverlay = prototype and prototype == event_prototypes.Power
             and overlayFuncs and overlayFuncs[1] or nil,
           nameFunc = nameFunc,

@@ -1,3 +1,19 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC7
+
+Range Check can reuse a validated distance from a fresh target direction
+sample. LibRangeCheck still evaluates hitbox bounds every frame. Power
+reads the talent tree once for specialization and role with the stock
+provider, retaining live power, class, marker, unit and cost checks.
+Unchanged player Power and Range states skip redundant activation work.
+
+Rune countdowns can reuse whole seconds for both %p and %N.p. Decimal
+updates below the threshold and custom formatters retain their original
+behavior. Standard centered icon text now checks live geometry before
+reusing anchors. No saved display migration is required.
+
+Lua Lab can compare two ways to extract the same range fields. The
+automated checks do not establish native frame rate or raid performance.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize-RC6
 
 SubText reuses exact whole-second countdown output and checks live center

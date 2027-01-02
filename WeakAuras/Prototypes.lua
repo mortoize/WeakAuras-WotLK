@@ -2925,6 +2925,7 @@ Private.event_prototypes = {
       local powerType = trigger.use_powertype and trigger.powertype or nil
       local fixed = type(powerType) == "number" and powerType ~= 4 and not trigger.use_requirePowerType
       table.insert(ret, ([=[
+        local WeakAuras = WeakAuras
         if unit ~= "player" then unit = string.lower(unit) end
         local name, realm = WeakAuras.UnitNameWithRealm(unit)
         local smart = %s
@@ -2986,6 +2987,9 @@ Private.event_prototypes = {
         ]])
       end
 
+      if trigger.unit == "player" or trigger.unit == "group" or trigger.unit == "raid" or trigger.unit == "party" then
+        table.insert(ret, "local powerSpec, powerRole = Private.ExecEnv.PowerSpec(unit)\n")
+      end
       return table.concat(ret)
     end,
     statesParameter = "unit",
@@ -3165,7 +3169,7 @@ Private.event_prototypes = {
         type = "string",
         multiline = true,
         store = true,
-        init = "tostring(tonumber(string.sub(UnitGUID(unit) or '', 8, 12), 16) or '')",
+        init = "Private.ExecEnv.PowerNpcID(unit)",
         conditionType = "string",
         preamble = "local npcIdChecker = Private.ExecEnv.ParseStringCheck(%q)",
         test = "npcIdChecker:Check(npcId)",
@@ -3194,7 +3198,7 @@ Private.event_prototypes = {
         name = "specId",
         display = L["Specialization"],
         type = "multiselect",
-        init = "WeakAuras.SpecForUnit(unit)",
+        init = "powerSpec",
         values = "spec_types_all",
         store = true,
         conditionType = "select",
@@ -3209,7 +3213,7 @@ Private.event_prototypes = {
         name = "role",
         display = L["Assigned Role"],
         type = "select",
-        init = "select(2, WeakAuras.SpecRolePositionForUnit(unit))",
+        init = "powerRole",
         values = "role_types",
         store = true,
         conditionType = "select",
@@ -8586,6 +8590,7 @@ Private.event_prototypes = {
       trigger.unit = trigger.unit or "target";
       local ret = [=[
           local unit = %q;
+          local WeakAuras = WeakAuras;
           local min, max = WeakAuras.GetRange(unit, true);
           local nativeDistance, nativeDistanceKind, nativeDistanceSampleTime;
           if type(WeakAuras.GetWrathDisplayDistanceFields) == "function" then
