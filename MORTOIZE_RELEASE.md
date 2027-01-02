@@ -1,3 +1,12 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC2
+
+Lua Lab verify sessions can compare both aura event orders against the mandatory
+read before committing it. That read repairs any difference in one pass. Candidate
+sessions skip redundant full invalidations and stable player rows with strict
+ownership checks. All legacy notifications remain authoritative. No new settings,
+display imports or changes to the unmetered path are required. Offline checks
+do not establish native timings or raid performance.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize-RC1
 
 Optional Lua Lab v1 measurements for aura dispatch, cooldowns, combat log and geometry.

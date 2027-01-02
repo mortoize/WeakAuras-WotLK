@@ -51,9 +51,13 @@ unpaused generic trigger ingress, including the early subtype filter.
 ## Session modes
 
 Baseline executes the existing complete projection. Candidate can bypass
-UpdateMatchData only on consecutive, stable player projections of the same
-provider. The row must have the same instance and matching projected fields,
-no existing trigger reference, no tooltip and no same-tick lastChanged marker.
+UpdateMatchData on consecutive stable player revisions or a single incremental
+revision followed by a fresh mandatory bulk read from the same provider.
+Changed intermediate rows are excluded even when the final fields match.
+The row must have the same instance and matching projected fields, no tooltip
+and no same-tick lastChanged marker. skip_rows counts unreferenced rows.
+skip_watched requires an exact single spell watch in showOne mode with a
+unique matching owner and reverse link. Clones remain fully projected.
 The watch must be a simple name or spell watch, without a group, custom scan,
 time predicate, role or raid marker dependency. Source is limited to the player
 or no source. The timestamp still advances. Removed entries always go through
@@ -69,6 +73,27 @@ counts equal snapshots, verify_diff counts discrepancies. A mismatch requests
 a rebuild. A second snapshot mismatch disables experimentation for that entry
 until it is discarded. A disproven skip predicate blocks it immediately.
 No verification result fires a duplicate trigger or publishes a second clone.
+
+## Paired observations
+
+In verify mode a batch with both legacy and incremental notifications is
+checked at the real full read, including an early Ensure. Before querying
+the provider the reader copies both delta maps. The comparison covers
+both directions by instance ID and every field consumed by the projection.
+There is no second read or second dispatch. pair_ok and pair_diff count
+stable matches and differences. An intervening legacy-only change can
+legitimately produce a difference. pair_repair counts differences resolved
+by committing that same authoritative read. After two differences pair_block
+stops paired comparisons for that entry in this measurement. Unpaired updates
+keep their original rules. pair_skip includes full invalidations, missing
+seeds and blocked pairs. pair_unstable covers binding drift, provider changes,
+failed reads and interrupted observations. Counts are per observed batch,
+not per incoming event. Discarded bindings can disappear before a read.
+
+In candidate mode coalesced counts only validated explicit full delta
+invalidations whose Apply call was omitted because a full read was already
+pending. It counts neither saved reads nor ordinary incremental deltas.
+Those can still affect tooltip and priority consumers before the read.
 
 ## Reproduction
 

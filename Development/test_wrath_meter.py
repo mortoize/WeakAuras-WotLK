@@ -40,6 +40,166 @@ class Cases:
         aura.AuraCases.load(self,setup)
         return self.lua.execute
 
+    def test_pair_both_orders_and_aliases(self):
+        for order in (True, False):
+            self.setUp()
+            self.lua.globals().reverse=order
+            self.load('verify')("""
+            Add('p');Add('t','target');Tick()
+            local n=nativeReads
+            for i=1,20 do
+              local a=server.A.HELPFUL[1]
+              a.applications=i+1
+              if not reverse then Emit('UNIT_AURA','player') end
+              Emit('UNIT_AURA_DELTA','target',{updatedAuraInstanceIDs={101}})
+              if reverse then Emit('UNIT_AURA','player') end
+              Tick()
+              assert(First('p').stacks==i+1 and First('t').stacks==i+1)
+              assert(counts.pair_ok==i and nativeReads-n==2*i)
+            end
+            assert(not counts.pair_diff and not counts.verify_ok and bad==0)
+            """)
+
+    def test_pair_add_remove_filter_and_incomplete_repair(self):
+        self.load('verify')("""
+        Add('p');Tick()
+        local function start(info)
+          Emit('UNIT_AURA','player')
+          Emit('UNIT_AURA_DELTA','player',info)
+        end
+        local a=Aura(102)
+        server.A.HELPFUL[2]=a
+        start({addedAuras={a}})
+        server.A.HARMFUL[1]=table.remove(server.A.HELPFUL,1)
+        Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}})
+        Tick()
+        assert(counts.pair_ok==1 and First('p').auraInstanceID==102)
+        server.A.HARMFUL={}
+        start({updatedAuraInstanceIDs={102}});Tick()
+        assert(counts.pair_diff==1 and counts.pair_repair==1)
+        server.A.HELPFUL[2]=Aura(103)
+        start({updatedAuraInstanceIDs={102}});Tick()
+        assert(Count('p')==2 and counts.pair_block==1 and counts.pair_repair==2)
+        server.A.HELPFUL[2]=nil
+        start({removedAuraInstanceIDs={103}});Tick()
+        assert(counts.pair_skip==1 and Count('p')==1)
+        local m={}
+        for k,v in pairs(MortoizeLabMeter) do m[k]=v end
+        MortoizeLabMeter=m
+        start({updatedAuraInstanceIDs={102}});Tick()
+        assert(counts.pair_ok==2 and counts.read==6)
+        """)
+
+    def test_pair_skip_and_unstable(self):
+        self.load('verify')("""
+        Add('p');Add('t','target');Tick()
+        local function pair(info)
+          Emit('UNIT_AURA','player')
+          Emit('UNIT_AURA_DELTA','player',info)
+        end
+        pair({isFullUpdate=true});Tick()
+        assert(counts.pair_skip==1)
+        pair({updatedAuraInstanceIDs={101}})
+        guids.target='B';Tick()
+        assert(counts.pair_unstable==1)
+        pair({updatedAuraInstanceIDs={101}})
+        brokenBulk=true;Tick()
+        assert(counts.pair_unstable==2 and First('p').index==1)
+        brokenBulk=false;clock=clock+2
+        Emit('UNIT_AURA','player');Tick()
+        assert(counts.recovery==1 and not counts.pair_ok and not counts.pair_diff)
+        """)
+
+    def test_pair_nested(self):
+        self.load('verify',"""
+        local bulk=C_UnitAuras.GetUnitAuras
+        C_UnitAuras.GetUnitAuras=function(...)
+          if change then
+            change=false
+            server.A.HELPFUL[1].applications=9
+            Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}})
+          end
+          return bulk(...)
+        end
+        """)("""
+        Add('p');Tick()
+        Emit('UNIT_AURA','player')
+        Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}})
+        change=true;Tick()
+        assert(counts.pair_unstable==1 and not counts.pair_ok and not counts.pair_diff)
+        assert(First('p').stacks==9)
+        """)
+
+    def test_candidate_only_redundant_full_invalidations(self):
+        for mode in ('baseline','candidate','verify'):
+            self.setUp()
+            self.load(mode)("""
+            Add('p');Tick()
+            local function full() Emit('UNIT_AURA_DELTA','player',{isFullUpdate=true}) end
+            full();full()
+            server.A.HELPFUL[1].applications=3
+            Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}})
+            Emit('UNIT_AURA','player')
+            server.A.HELPFUL[1].applications=5;Tick()
+            assert(First('p').stacks==5 and counts.read==2)
+            Emit('UNIT_AURA','player');full()
+            Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}})
+            server.A.HELPFUL[1].applications=8;Tick()
+            assert(First('p').stacks==8 and counts.read==3 and counts.full_delta==3)
+            assert(counts.read_request==6)
+            if MortoizeLabMeter.mode=='candidate' then
+              assert(counts.coalesced==2 and counts.apply==3)
+            else assert(not counts.coalesced and counts.apply==5) end
+            """)
+
+    def test_exact_single_watch_and_exclusions(self):
+        for mode in ('baseline','candidate','verify'):
+            self.setUp()
+            self.load(mode)("""
+            Add('p',nil,{showClones=false});Tick()
+            local function read() Emit('UNIT_AURA','player');Tick() end
+            read()
+            local skipped=counts.skip_watched
+            if MortoizeLabMeter.mode=='candidate' then assert(skipped==1)
+            else assert(not skipped) end
+            server.A.HELPFUL[1].applications=8;read()
+            assert(First('p').stacks==8)
+            Add('other');Tick();read()
+            assert(counts.skip_watched==skipped and First('other').stacks==8)
+            server.A.HELPFUL={};read()
+            assert(Count('p')==0 and Count('other')==0 and not counts.verify_diff)
+            """)
+
+    def test_pair_narrow_reuse_and_intervening_changes(self):
+        for order in (True,False):
+            self.setUp()
+            self.lua.globals().reverse=order
+            self.load()("""
+            for i=2,7 do server.A.HELPFUL[i]=Aura(100+i,1000+i) end
+            Add('p');Tick()
+            local function pair(info)
+              if not reverse then Emit('UNIT_AURA','player') end
+              Emit('UNIT_AURA_DELTA','player',info)
+              if reverse then Emit('UNIT_AURA','player') end
+              Tick()
+            end
+            for i=1,50 do
+              server.A.HELPFUL[1].applications=i+1
+              pair({updatedAuraInstanceIDs={101}})
+              assert(counts.skip_rows==6*i and First('p').stacks==i+1)
+            end
+            assert(counts.project_rows==57 and counts.read==51 and not counts.pair_ok)
+            -- Removal followed by a silent re-add of an identical row.
+            pair({removedAuraInstanceIDs={102}})
+            assert(counts.skip_rows==305)
+            server.A.HELPFUL[2].spellId=139
+            pair({updatedAuraInstanceIDs={101}})
+            assert(Count('p')==2 and counts.skip_rows==310)
+            Emit('UNIT_AURA_DELTA','player',{removedAuraInstanceIDs={103}})
+            pair({addedAuras={server.A.HELPFUL[3]}})
+            assert(counts.skip_rows==310)
+            """)
+
     def test_orders_alias_multiple_and_errors(self):
         self.load()("""
         Add('p'); Add('t','target'); Tick()

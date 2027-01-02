@@ -2125,9 +2125,57 @@ do
     return ok
   end
 
-  local function notice(entry, isDelta)
+  -- Paired observations end at the next actual read (including Ensure).
+  -- Keep only scalar metadata between callbacks, never the meter or payloads.
+  local observer = setmetatable({}, {__mode = "v"})
+  local observation = 0
+  local function session(m)
+    if not rawequal(observer[1], m) or observer[2] ~= m.mode then
+      observer[1], observer[2] = m, m.mode
+      observation = observation + 1
+    end
+    return observation
+  end
+
+  local function equalMaps(left, right)
+    for filter, map in pairs(left) do
+      local other = right[filter]
+      for id, a in pairs(map) do
+        if not same(a, other[id]) then return false end
+      end
+      for id in pairs(other) do if not map[id] then return false end end
+    end
+    return true
+  end
+
+  local function notice(self, entry, isDelta, info)
     local m = labMeter()
-    if not m then return end
+    if not m then
+      if entry.pair then entry.pair = nil end
+      return
+    end
+    local stamp = session(m)
+    if entry.session ~= stamp then
+      entry.session, entry.labLegacy, entry.labDelta = stamp, nil, nil
+      entry.pair, entry.pairMismatch, entry.pairBlocked = nil, nil, nil
+    end
+    if m.mode ~= "baseline" then
+      local pair = entry.pair
+      if not pair then
+        pair = {skip = entry.full or entry.revision == 0 or entry.retryAt or entry.pairBlocked,
+          serial = 0, base = entry.revision}
+        entry.pair = pair
+      end
+      pair.serial = pair.serial + 1
+      if entry.provider ~= self.provider then pair.unstable = true end
+      if isDelta then
+        if pair.delta then pair.multiple = true end
+        pair.delta = true
+        if type(info) ~= "table" or rawget(info, "isFullUpdate") then pair.skip = true end
+      else
+        pair.legacy = true
+      end
+    end
     local first = next(entry.aliases)
     if first and next(entry.aliases, first) then Private.LabCount(m, "alias") end
     if isDelta then
@@ -2193,6 +2241,7 @@ do
   function W:Detach(unit)
     local binding = self.bindings[unit]
     if binding then
+      if binding.entry.pair then binding.entry.pair.unstable = true end
       binding.entry.aliases[unit] = nil
       if not next(binding.entry.aliases) then
         self.canonical[binding.guid] = nil
@@ -2229,6 +2278,7 @@ do
       end
       binding = {guid = guid, entry = entry, revisions = {}}
       self.bindings[unit] = binding
+      if entry.pair then entry.pair.unstable = true end
       entry.aliases[unit] = true
       self.dirty[entry] = true
     end
@@ -2237,6 +2287,20 @@ do
   function W:Read(unit, entry, reference)
     local p = self.provider
     local m = not reference and labMeter()
+    local pair = m and m.mode ~= "baseline" and entry.pair
+    local serial, snapshot, pairedBase
+    if pair and entry.session == session(m) then
+      serial = pair.serial
+      if pair.delta and pair.legacy and not pair.skip and not pair.unstable and entry.provider == p then
+        if not pair.multiple and pair.base + 1 == entry.revision then pairedBase = pair.base end
+        if m.mode == "verify" then
+          snapshot = {HELPFUL = {}, HARMFUL = {}}
+          for filter, map in pairs(entry.filters) do
+            for id, row in pairs(map) do snapshot[filter][id] = copyAura(row) end
+          end
+        end
+      end
+    end
     requireProvider(self, p)
     local filters = {HELPFUL = {}, HARMFUL = {}}
     local ids = {}
@@ -2263,19 +2327,57 @@ do
           if not same(old[id], row) then
             row.changedRevision = entry.revision + 1
             count = count + 1
+          elseif pairedBase and old[id].changedRevision == entry.revision then
+            -- Preserve a change from the intervening delta through this read.
+            row.changedRevision = entry.revision + 1
           end
         end
         for id in pairs(old) do if not map[id] then count = count + 1 end end
         if count > 0 then Private.LabCount(m, filter == "HELPFUL" and "changed_help" or "changed_harm", count) end
       end
     end
+    local outcome
+    if serial and entry.session == session(m) and rawequal(m, labMeter()) then
+      if entry.pair ~= pair or serial ~= pair.serial then
+        -- A nested event could otherwise be overwritten by the older read.
+        error("Interrupted aura snapshot")
+      end
+      if pairedBase and not pair.unstable then entry.pairedRevision = pairedBase + 2 end
+      if m.mode == "verify" and pair.delta and pair.legacy then
+        if pair.unstable or entry.provider ~= p then outcome = "pair_unstable"
+        elseif not snapshot then outcome = "pair_skip"
+        elseif equalMaps(snapshot, filters) then outcome = "pair_ok"
+        else outcome = "pair_diff" end
+      end
+    end
+    if entry.pair then entry.pair = nil end
     entry.filters = filters
     entry.provider = p
     entry.revision = entry.revision + 1
     entry.full = nil
     entry.retryAt = nil
+    if outcome then
+      Private.LabCount(m, outcome)
+      if outcome == "pair_diff" then
+        -- The required authoritative read has already repaired the cache.
+        Private.LabCount(m, "pair_repair")
+        if entry.pairMismatch then
+          entry.pairBlocked = true
+          Private.LabCount(m, "pair_block")
+        end
+        entry.pairMismatch = true
+      end
+    end
   end
   function W:Failure(entry, time)
+    local pair = entry.pair
+    if pair then
+      entry.pair = nil
+      local m = labMeter()
+      if pair.delta and pair.legacy and m and m.mode == "verify" and entry.session == session(m) then
+        Private.LabCount(m, "pair_unstable")
+      end
+    end
     entry.full = true
     entry.retryAt = time + 1
     for alias in pairs(entry.aliases) do
@@ -2315,11 +2417,27 @@ do
     end
     matchData[unit][filter][key] = nil
   end
-  -- Never skip a watched row. An unaffected, unreferenced player row can
-  -- avoid the ordinary per-row unit/caster/GUID queries on a single revision.
+  -- A referenced row requires one exact watch, a single reverse link and
+  -- no clone selection or competing matches. Never mutate the trigger index.
+  local function singleWatch(data, id, spells)
+    local owner, refs = next(data.auras)
+    if not owner or next(data.auras, owner) then return false end
+    local num = next(refs)
+    if not num or next(refs, num) or refs[num] ~= true then return false end
+    local watchers = spells and spells[data.spellId]
+    local trigger = watchers and next(watchers)
+    if not trigger or next(watchers, trigger) or trigger.id ~= owner or trigger.triggernum ~= num
+      or trigger.combineMode ~= "showOne" then return false end
+    local index = matchDataByTrigger[owner]
+    index = index and index[num]
+    index = index and index.player
+    return index and index[id] == data and next(index) == id and not next(index, id)
+  end
+
+  -- A stable player row can avoid per-row unit/caster/GUID queries.
   -- Both old and new identity must match, even for a reused instance ID.
   local function unaffected(data, a, id, binding, time, name, player)
-    if not data or data.lastChanged == time or data.tooltipUpdated or next(data.auras)
+    if not data or data.lastChanged == time or data.tooltipUpdated
        or data.auraInstanceID ~= id or data.GUID ~= binding.guid or data.unitName ~= name
        or (a.sourceUnit and a.sourceUnit ~= "player") then return false end
     return data.unitCaster == a.sourceUnit and data.casterName == (a.sourceUnit and name or "")
@@ -2340,13 +2458,15 @@ do
     return true
   end
 
-  function W:Project(time, unit, filter, binding, check, narrow)
+  function W:Project(time, unit, filter, binding, check, narrow, exact)
     local entry = binding.entry
     local revision = entry.revision
     local m = labMeter()
     local name, player
     if narrow and m and m.mode ~= "baseline" and not entry.labBlocked and not binding.watchChanged
-      and binding.revisions[filter] == revision - 1 and entry.comparableRevision == revision then
+      and entry.comparableRevision == revision
+      and (binding.revisions[filter] == revision - 1
+        or (entry.pairedRevision == revision and binding.revisions[filter] == revision - 2)) then
       name, player = GetUnitName(unit, false), IsCasterPlayer(unit)
     end
     local p = self.provider
@@ -2355,12 +2475,14 @@ do
     if current then
       for id in pairs(current) do if not entry.filters[filter][id] then self:Remove(unit, filter, id) end end
     end
-    local rows, skipped = 0, 0
+    local rows, skipped, watched = 0, 0, 0
     for id, a in pairs(entry.filters[filter]) do
       local skip = name and current and a.changedRevision ~= revision and not binding.watchChanged and unaffected(current[id], a, id, binding, time, name, player)
+      local referenced = skip and next(current[id].auras)
+      if referenced then skip = exact and singleWatch(current[id], id, exact) end
       if skip and m.mode == "candidate" then
         current[id].time = time
-        skipped = skipped + 1
+        if referenced then watched = watched + 1 else skipped = skipped + 1 end
       else
         local updated = UpdateMatchData(time, matchDataChanged, unit, id, filter, a.name, a.icon, a.applications,
           FixDebuffClass(a.dispelName), a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
@@ -2380,6 +2502,7 @@ do
     if m then
       if rows > 0 then Private.LabCount(m, "project_rows", rows) end
       if skipped > 0 then Private.LabCount(m, "skip_rows", skipped) end
+      if watched > 0 then Private.LabCount(m, "skip_watched", watched) end
     end
     if UnitExistsFixed(unit) ~= entry.guid or not UnitIsVisibleFixed(unit) then error("Changed aura binding") end
     requireProvider(self, p, entry)
@@ -2416,7 +2539,7 @@ do
         CheckScanFuncs(spellGroup and spellGroup[a.spellId], unit, filter, id)
         CheckScanFuncs(general, unit, filter, id)
         CheckScanFuncs(generalGroup, unit, filter, id)
-      end, narrow)
+      end, narrow, narrow and not names and spells)
       if not ok then
         self:Failure(binding.entry, time)
         return false
@@ -2430,7 +2553,7 @@ do
     if not binding then return false end
     -- Even after a same-frame delta this can be a new legacy-only change.
     -- Coalesce every legacy notice, but never discard it based on event order.
-    notice(binding.entry, false)
+    notice(self, binding.entry, false)
     binding.entry.full = true
     self.dirty[binding.entry] = true
     return true
@@ -2516,9 +2639,20 @@ do
     local binding = self:Bind(unit)
     if not binding then return false end
     local entry = binding.entry
-    notice(entry, true)
+    notice(self, entry, true, info)
     if entry.revision == 0 or entry.provider ~= self.provider then entry.full = true
     else
+      local m = entry.full and labMeter()
+      if m and m.mode == "candidate" and type(info) == "table" and rawget(info, "isFullUpdate") == true
+         and providerMatches(self.provider) then
+        -- Only this validated no-payload invalidation is redundant. Incremental
+        -- changes remain visible to intervening tooltip and priority queries.
+        Private.LabCount(m, "full_delta")
+        Private.LabCount(m, "read_request")
+        Private.LabCount(m, "coalesced")
+        self.dirty[entry] = true
+        return true
+      end
       local ok = measured("apply", self.Apply, self, unit, entry, info)
       if not ok then
         local m = labMeter()
@@ -2543,14 +2677,7 @@ do
       Private.LabCount(m, "unstable")
       return
     end
-    for filter, map in pairs(reference.filters) do
-      local cached = entry.filters[filter]
-      for id, a in pairs(map) do
-        if not same(a, cached[id]) then return false end
-      end
-      for id in pairs(cached) do if not map[id] then return false end end
-    end
-    return true
+    return equalMaps(reference.filters, entry.filters)
   end
 
   function W:Flush(time)
@@ -2583,6 +2710,7 @@ do
         local delta = entry.labDelta
         if m and entry.labLegacy and not delta then Private.LabCount(m, "legacy_only") end
         if entry.labLegacy or delta then entry.labLegacy, entry.labDelta = nil, nil end
+        if not entry.full and entry.pair then entry.pair = nil end
         if not entry.retryAt or time >= entry.retryAt then
           if m and m.mode == "verify" and delta and not entry.full and not entry.labBlocked then
             local equal = verifyDelta(self, m, unit, entry)
