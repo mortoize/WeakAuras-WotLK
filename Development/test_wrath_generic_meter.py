@@ -136,3 +136,7 @@ class Lua51(Cases, unittest.TestCase):
 
 class LuaJIT(Cases, unittest.TestCase):
     engine = 'luajit21'
+
+
+if __name__ == "__main__":
+    unittest.main()
