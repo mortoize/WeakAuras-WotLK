@@ -281,7 +281,13 @@ local function modify(parent, region, parentData, data, first)
     local UpdateText
     if region.text_text and Private.ContainsAnyPlaceHolders(region.text_text) then
       local lastValue, lastSecond, lastFormatted
-      local progress = region.text_text == "%p" and self.subTextFormatters and self.subTextFormatters.p
+      -- Compile only a single progress placeholder. Qualified rune timers
+      -- must read their own trigger, including after a states-table swap.
+      local template = region.text_text
+      local index = template:match("^%%(%d+)%.p$")
+      local trigger = index and tonumber(index)
+      local symbol = trigger and template:sub(2) or (template == "%p" and "p")
+      local progress = symbol and self.subTextFormatters and self.subTextFormatters[symbol]
       local whole = progress and Private.wholeSecondProgressFormatters
         and Private.wholeSecondProgressFormatters[progress]
       local replace = Private.ReplacePlaceHolders
@@ -293,18 +299,23 @@ local function modify(parent, region, parentData, data, first)
         local token = phase and phaseStart(m, parentData.uid, "format")
         local textStr = region.text_text or ""
         local state = parent.state
+        if trigger then state = parent.states and parent.states[trigger] end
         local reused = false
-        if tick and whole and textStr == "%p" and self.subTextFormatters.p == progress
+        if tick and whole and textStr == template and self.subTextFormatters
+          and self.subTextFormatters[symbol] == progress
           and Private.ReplacePlaceHolders == replace and state and state.show ~= false
           and state.progressType == "timed" and not state.p then
           -- Always query the actual progress getter. Pause, refresh, speed,
           -- expiry and trigger switches must affect this very tick.
           local value = Private.dynamic_texts.p.get(state)
-          local second = type(value) == "number" and value > 0 and value <= 60 and math.floor(value)
+          -- Keep sub-second precision, the 60 -> 1:00 boundary and
+          -- time-point formats on their original path.
+          local second = type(value) == "number" and value > 0 and value <= 60
+            and value >= whole.threshold and whole.round(value)
           if second and second == lastSecond then
             textStr, reused = lastFormatted, true
           else
-            textStr = progress(value, state, state.triggernum)
+            textStr = progress(value, state, trigger or state.triggernum)
             lastSecond, lastFormatted = second, textStr
           end
         else
@@ -319,7 +330,10 @@ local function modify(parent, region, parentData, data, first)
           local reuse = tick and value == lastValue and type(value) == "string" and text.GetText
           if reuse then
             if phase then token = phaseStart(m, parentData.uid, "get") end
-            reuse = text:GetText() == value
+            local live = text:GetText()
+            -- A cleared FontString can read back as nil. Still repair any
+            -- non-empty external edit and always write the first clear.
+            reuse = live == value or (live == nil and value == "")
             if phase then phaseFinish(m, token) end
           end
           if not reuse then
@@ -479,13 +493,21 @@ local function modify(parent, region, parentData, data, first)
     local x, y = self.text_anchorXOffset or 0, self.text_anchorYOffset or 0
     -- CENTER and INNER_CENTER on the stock bar resolve to the same point.
     -- Check the real anchor, including external changes and pooled bar reuse.
-    if tick == true and selfPoint == "CENTER" and parent.bar and Private.aurabarAnchor
-      and parent.AnchorSubRegion == Private.aurabarAnchor
-      and (data.anchor_point == "CENTER" or data.anchor_point == "INNER_CENTER")
-      and text.GetNumPoints and text.GetPoint and text:GetNumPoints() == 1 then
-      local own, relative, point, dx, dy = text:GetPoint(1)
-      if own == "CENTER" and relative == parent.bar and point == "CENTER" and dx == x and dy == y then
-        return true
+    if tick == true and selfPoint == "CENTER" and text.GetNumPoints and text.GetPoint then
+      local target
+      if Private.aurabarAnchor and parent.AnchorSubRegion == Private.aurabarAnchor
+        and (data.anchor_point == "CENTER" or data.anchor_point == "INNER_CENTER") then
+        target = parent.bar
+      elseif Private.iconAnchor and parent.AnchorSubRegion == Private.iconAnchor
+        and data.anchor_point == "CENTER" then
+        -- INNER_* and OUTER_* on icons use separate lazily created frames.
+        target = parent.icon
+      end
+      if target and text:GetNumPoints() == 1 then
+        local own, relative, point, dx, dy = text:GetPoint(1)
+        if own == "CENTER" and relative == target and point == "CENTER" and dx == x and dy == y then
+          return true
+        end
       end
     end
     parent:AnchorSubRegion(text, "point", data.anchor_point, selfPoint, x, y)

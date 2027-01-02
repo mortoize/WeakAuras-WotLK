@@ -23,6 +23,7 @@ def prepare(engine, lab=None):
     part(wa,'local function ReplaceValuePlaceHolders(', 'function Private.ParseTextStr(')+
     part(sub,'local function phaseStart(', 'local function modify(')+
     part('RegionTypes/AuraBar.lua','local funcs = {\n  AnchorSubRegion = function','  SetIconColor = function')+'}\n'+
+    part('RegionTypes/Icon.lua','local function AnchorSubRegion(', 'local function cooldown_onUpdate(')+
     """
     Private.aurabarAnchor=funcs.AnchorSubRegion
     Private.GetProgressSourceFor=function()if timePoint then return {1,'timer'}end end
@@ -120,9 +121,73 @@ class Cases:
           configure(symbol,60,true)
           for i=1,110 do step(10-i*.01)end
         end
-        configure('p',0,false);step(.01);step(.02)
         timePoint=true;configure('p',0,true);step(20.3);step(20.2)
         assert(writes>=20 and not counts.text_format_reuse)
+        """)
+
+    def test_icon_rune_tap_and_death_and_decay_live_target_and_threshold(self):
+        prepare(self.engine).execute("""
+        parent.AnchorSubRegion=Private.iconAnchor;parent.icon={}
+        step(12.8);step(12.1)
+        assert(text.pt[2]==parent.icon and anchors==1 and writes==1)
+        parent.icon={};step(12.1);assert(text.pt[2]==parent.icon and anchors==2)
+        text.pt[1]='TOP';step(12.1);assert(anchors==3)
+        text.n=2;step(12.1);assert(anchors==4)
+        data.anchor_point='INNER_CENTER';parent.inner={}
+        step(12.1);step(12.1);assert(text.pt[2]==parent.inner and anchors==6)
+        data.anchor_point='CENTER'
+        configure('p',3,true)
+        local before=counts.text_format_reuse
+        step(3.9);step(3.2);step(3);assert(text.live=='3')
+        step(2.999);assert(text.live=='3.0')
+        step(2.91);assert(text.live=='2.9')
+        step(.01);step(0);step(-1)
+        assert(counts.text_format_reuse==before+2 and anchors==7)
+        """)
+
+    def test_ceil_and_trigger_qualified_state_transitions(self):
+        prepare(self.engine).execute("""
+        configure('p',0,false);step(.01);step(.02)
+        assert(text.live=='1' and counts.text_format_reuse==1)
+        step(1);step(1.001);step(59.99);step(60);step(60.01)
+        configure('3.p',60,true)
+        parent.states={[3]={progressType='timed',paused=true,remaining=4.83,show=true}}
+        step(9);assert(text.live=='4.8')
+        parent.states[3].remaining=4.69;step(9);assert(text.live=='4.7')
+        parent.states[3].show=false;step(9);assert(text.live=='')
+        parent.states={};step(9);assert(text.live=='')
+        parent.states={[3]={progressType='timed',paused=true,remaining=2.57,p=12.48}}
+        step(9);assert(text.live=='12.5')
+        parent.states[3].p=nil;step(9);assert(text.live=='2.6')
+        parent.states[3].progressType='static';parent.states[3].value=16
+        step(9);assert(text.live=='16')
+        region.text_text='CD %3.p';step(9);assert(text.live=='CD 16')
+        """)
+
+    def test_empty_text_nil_readback_external_write_and_clear(self):
+        prepare(self.engine).execute("""
+        text.GetText=function(self) if self.live~='' then return self.live end end
+        step(3);step(0);step(-1);step(-2);assert(writes==2)
+        text.live='foreign';step(-3);assert(writes==3 and text.live=='')
+        step(2);assert(writes==4 and text.live=='2')
+        text.live=nil;step(2);assert(writes==5 and text.live=='2')
+        """)
+
+    def test_all_rune_templates_match_generic_replacement(self):
+        prepare(self.engine).execute("""
+        for _,sym in ipairs({'3.p','p'})do
+          for _,floor in ipairs({true,false})do
+            for _,threshold in ipairs({0,3,60})do
+              configure(sym,threshold,floor)
+              for i=0,1081 do
+                step(61-i/72)
+                step(12-i/72)
+              end
+              for i=0,720 do step(10-i/72) end
+            end
+          end
+        end
+        assert(anchors==1 and counts.text_anchor_reuse==34619)
         """)
 
     def test_live_anchor_repair_dynamic_and_external_changes(self):

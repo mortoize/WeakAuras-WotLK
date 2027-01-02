@@ -306,8 +306,8 @@ local simpleFormatters = {
 ---@field AddOptions fun(symbol: string, hidden: boolean, addOption: optionAdder, get: optionGetter)
 ---@field CreateFormatter fun(symbol: string, get: optionGetter, withoutColor: boolean, data: table): formatter?, boolean?
 
--- A weak identity set allows SubText to recognize the built-in whole-second
--- formatter. Never cache by display name, config strings or formatted output.
+-- Weak keys tie timer metadata to the built-in formatter's lifetime.
+-- Preserve the exact decimal formatter below its configured threshold.
 Private.wholeSecondProgressFormatters = setmetatable({}, {__mode = "k"})
 
 ---@type table<string, FormatType>
@@ -522,8 +522,11 @@ Private.format_types = {
           return formatter(value, state, trigger)
         end
         local timePoint = next(timePointProperty) ~= nil
-        if symbol == "p" and format == 0 and threshold == 0 and not timePoint then
-          Private.wholeSecondProgressFormatters[progress] = true
+        if sym == "p" and (format == 0 or format == 99) and not timePoint
+          and type(threshold) == "number" and threshold >= 0 then
+          Private.wholeSecondProgressFormatters[progress] = {
+            threshold = threshold, round = format == 0 and math.floor or ceil,
+          }
         end
         return progress, timePoint
       else

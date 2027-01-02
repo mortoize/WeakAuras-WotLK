@@ -195,6 +195,8 @@ local function AnchorSubRegion(self, subRegion, anchorType, anchorPoint, selfPoi
   end
 end
 
+Private.iconAnchor = AnchorSubRegion
+
 local function cooldown_onUpdate(self)
   if self._duration == nil then
     return
