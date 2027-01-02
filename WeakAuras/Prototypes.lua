@@ -2920,15 +2920,19 @@ Private.event_prototypes = {
     init = function(trigger)
       trigger.unit = trigger.unit or "player";
       local ret = {}
+      -- A fixed power type needs no primary type query unless the trigger
+      -- tests it. Dynamic types and form/vehicle checks still read live data.
+      local powerType = trigger.use_powertype and trigger.powertype or nil
+      local fixed = type(powerType) == "number" and powerType ~= 4 and not trigger.use_requirePowerType
       table.insert(ret, ([=[
-        unit = string.lower(unit)
+        if unit ~= "player" then unit = string.lower(unit) end
         local name, realm = WeakAuras.UnitNameWithRealm(unit)
         local smart = %s
         local powerType = %s
-        local unitPowerType = UnitPowerType(unit);
+        local unitPowerType = %s;
         local powerTypeToCheck = powerType or unitPowerType;
-      ]=]):format(trigger.unit == "group" and "true" or "false", trigger.use_powertype and trigger.powertype or "nil"))
-      local powerType = trigger.use_powertype and trigger.powertype or nil
+      ]=]):format(trigger.unit == "group" and "true" or "false", powerType or "nil",
+          fixed and "nil" or "UnitPowerType(unit)"))
       -- Combo Points
       if powerType == 4 then
         local _, class = UnitClass("player")

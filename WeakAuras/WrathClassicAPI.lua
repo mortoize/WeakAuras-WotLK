@@ -411,19 +411,20 @@ end
 
 local function distanceIdentity(unit)
   if type(UnitGUID) ~= "function" or type(UnitExists) ~= "function" or type(UnitIsVisible) ~= "function" then
-    return nil, "IDENTITY_UNAVAILABLE"
+    return nil, nil, "IDENTITY_UNAVAILABLE"
   end
   if not knownPresence(UnitExists("player")) or not knownPresence(UnitExists(unit)) then
-    return nil, "NO_UNIT"
+    return nil, nil, "NO_UNIT"
   end
   if not knownPresence(UnitIsVisible("player")) or not knownPresence(UnitIsVisible(unit)) then
-    return nil, "NOT_VISIBLE"
+    return nil, nil, "NOT_VISIBLE"
   end
   local player, other = UnitGUID("player"), UnitGUID(unit)
   if not nonempty(player) or not nonempty(other) then
-    return nil, "IDENTITY_UNAVAILABLE"
+    return nil, nil, "IDENTITY_UNAVAILABLE"
   end
-  return { player = player, other = other }
+  -- Never allocate an identity record on the per-frame display path.
+  return player, other
 end
 
 local function readUnitDistance(unit)
@@ -431,8 +432,8 @@ local function readUnitDistance(unit)
   if type(UnitPosition) ~= "function" or type(GetTime) ~= "function" then
     return nil, "UNSUPPORTED"
   end
-  local before, reason = distanceIdentity(unit)
-  if not before then return nil, reason end
+  local playerGUID, unitGUID, reason = distanceIdentity(unit)
+  if not playerGUID then return nil, reason end
   local started = GetTime()
   local player, other = position("player"), position(unit)
   if not finite(started) or not player or not other then
@@ -440,9 +441,9 @@ local function readUnitDistance(unit)
   end
   if player[4] ~= other[4] then return nil, "DIFFERENT_MAP" end
   local playerAfter, otherAfter = position("player"), position(unit)
-  local after = distanceIdentity(unit)
+  local currentPlayer, currentUnit = distanceIdentity(unit)
   local finished = GetTime()
-  if not after or before.player ~= after.player or before.other ~= after.other then
+  if playerGUID ~= currentPlayer or unitGUID ~= currentUnit then
     return nil, "UNIT_CHANGED"
   end
   if not stablePosition(player, playerAfter) or not stablePosition(other, otherAfter)
@@ -521,8 +522,8 @@ local function readDisplayDistance(unit, fields)
     clearDisplayDistances()
     return nil, "UNSTABLE_SNAPSHOT"
   end
-  local before, reason = distanceIdentity(unit)
-  if not before then removeDisplayDistance(unit); return nil, reason end
+  local playerGUID, unitGUID, reason = distanceIdentity(unit)
+  if not playerGUID then removeDisplayDistance(unit); return nil, reason end
   local now = GetTime()
   if not finite(now) or now < started or now - started > 0.3 or not sameDistanceReaders() then
     clearDisplayDistances()
@@ -530,7 +531,7 @@ local function readDisplayDistance(unit, fields)
   end
   displayClock = now
   local cached = displayDistances[unit]
-  if cached and cached.player == before.player and cached.other == before.other
+  if cached and cached.player == playerGUID and cached.other == unitGUID
     and now >= cached.value.sampleTime and now - cached.value.sampleTime < 0.1 then
     displaySerial = displaySerial + 1
     cached.used = displaySerial
@@ -542,9 +543,9 @@ local function readDisplayDistance(unit, fields)
   local value
   value, reason = Private.GetWrathUnitDistance(unit)
   if value == nil then return nil, reason end
-  local after = distanceIdentity(unit)
+  local currentPlayer, currentUnit = distanceIdentity(unit)
   local finished = GetTime()
-  if not after or before.player ~= after.player or before.other ~= after.other then
+  if playerGUID ~= currentPlayer or unitGUID ~= currentUnit then
     return nil, "UNIT_CHANGED"
   end
   if not finite(finished) or finished < now or finished - started > 0.3 or not sameDistanceReaders() then
@@ -565,7 +566,7 @@ local function readDisplayDistance(unit, fields)
     removeDisplayDistance(oldest)
   end
   displaySerial = displaySerial + 1
-  displayDistances[unit] = { player = before.player, other = before.other,
+  displayDistances[unit] = { player = playerGUID, other = unitGUID,
     value = copyDistance(value), used = displaySerial }
   displayCount = displayCount + 1
   return fields and displayDistances[unit].value or copyDistance(value), "OK"

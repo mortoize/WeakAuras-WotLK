@@ -472,17 +472,38 @@ function Private.EndEvent(allStates, cloneId)
   end
 end
 
+-- Subsamples are independent from the surrounding aura scope. Keep tokens
+-- on the invocation stack so nested callbacks cannot change their owner.
+local function startTriggerPhase(m, id, key)
+  local start = rawget(m, "PhaseStart")
+  if type(start) ~= "function" or type(rawget(m, "PhaseFinish")) ~= "function" then return end
+  local found, display = pcall(WeakAuras.GetData, id)
+  local uid = found and type(display) == "table" and rawget(display, "uid")
+  if type(uid) ~= "string" or uid == "" then return end
+  local ok, token = pcall(start, m, uid, key)
+  if ok then return token end
+end
+
+local function finishTriggerPhase(m, token)
+  pcall(rawget(m, "PhaseFinish"), m, token)
+end
+
 local function RunOverlayFuncs(event, state, id, errorHandler)
   -- Only the built-in Power overlay is a pure projection of state.cost.
   -- Revalidate the actual output, including false for an absent cost.
+  local costMeter, costPhase
   if event.powerCostOverlay and event.overlayFuncs[1] == event.powerCostOverlay
     and not event.overlayFuncs[2] then
+    costMeter = Private.LabProfileMeter()
+    if costMeter and rawget(costMeter, "phaseSample") == true then
+      costPhase = startTriggerPhase(costMeter, id, "cost")
+    end
     local previous = state.additionalProgress and state.additionalProgress[1]
     if previous and previous.direction == "back"
       and previous.width == (type(state.cost) == "number" and state.cost)
       and previous.min == nil and previous.max == nil and previous.offset == nil then
-      local m = Private.LabProfileMeter()
-      if m then Private.LabCount(m, "cost_reuse") end
+      if costPhase ~= nil then finishTriggerPhase(costMeter, costPhase) end
+      if costMeter then Private.LabCount(costMeter, "cost_reuse") end
       return
     end
   end
@@ -533,6 +554,7 @@ local function RunOverlayFuncs(event, state, id, errorHandler)
 
   end
   state.changed = changed or state.changed;
+  if costPhase ~= nil then finishTriggerPhase(costMeter, costPhase) end
 end
 
 local function callFunctionForActivateEvent(func, trigger, state, property, errorHandler)
@@ -706,7 +728,7 @@ end
 local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2, ...)
   local optionsEvent = event == "OPTIONS";
   local meter = not optionsEvent and Private.LabProfileMeter()
-  local sample
+  local sample, phaseKey
   if meter then
     local custom = type(data.trigger) == "table" and rawget(data.trigger, "type") == "custom"
     local kind = custom and "custom" or "trigger"
@@ -715,6 +737,10 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
     if not custom and event == "FRAME_UPDATE" and type(data.trigger) == "table" then
       if data.trigger.event == "Power" then Private.LabCount(meter, "power_frame")
       elseif data.trigger.event == "Range Check" then Private.LabCount(meter, "range_frame") end
+    end
+    if not custom and rawget(meter, "phaseSample") == true and type(data.trigger) == "table" then
+      if data.trigger.event == "Power" then phaseKey = "power"
+      elseif data.trigger.event == "Range Check" then phaseKey = "range" end
     end
     sample = Private.LabAuraStart(meter, id, kind, triggernum)
   end
@@ -796,11 +822,13 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
         end
         local state = allStates[cloneIdForUnitTrigger] or {}
         local ok, returnValue
+        local phase = phaseKey and startTriggerPhase(meter, id, phaseKey)
         if data.counter then
           ok, returnValue = pcall(data.triggerFunc, state, data.counter, event, unitForUnitTrigger, arg1, arg2, ...);
         else
           ok, returnValue = pcall(data.triggerFunc, state, event, unitForUnitTrigger, arg1, arg2, ...);
         end
+        if phase ~= nil then finishTriggerPhase(meter, phase) end
         if not ok then
           reportTriggerError(id, triggernum, optionsEvent and data.ignoreOptionsEventErrors, "Trigger %s", returnValue)
         end
@@ -821,11 +849,13 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
     elseif (data.statesParameter == "one") then
       local state = allStates[""] or {}
       local ok, returnValue
+      local phase = phaseKey and startTriggerPhase(meter, id, phaseKey)
       if data.counter then
         ok, returnValue = pcall(data.triggerFunc, state, data.counter, event, arg1, arg2, ...);
       else
         ok, returnValue = pcall(data.triggerFunc, state, event, arg1, arg2, ...);
       end
+      if phase ~= nil then finishTriggerPhase(meter, phase) end
       if not ok then
         reportTriggerError(id, triggernum, optionsEvent and data.ignoreOptionsEventErrors, "Trigger %s", returnValue)
       end

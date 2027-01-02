@@ -257,7 +257,7 @@ class Cases:
 
     def test_removing_postread_guid_guard_is_detected(self):
         source = (ROOT / SOURCE).read_text("utf-8-sig")
-        guard = "if not after or before.player ~= after.player or before.other ~= after.other then"
+        guard = "if playerGUID ~= currentPlayer or unitGUID ~= currentUnit then"
         self.assertIn(guard, source)
         with self.assertRaises(Exception):
             self.vm(source.replace(guard, "if false then")).execute("World.positionHook=function(u,n)if n==4 then World.guids.target='NEW'end end;AssertUnknown('target','UNIT_CHANGED')")
