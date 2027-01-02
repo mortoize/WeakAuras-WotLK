@@ -290,6 +290,8 @@ local function modify(parent, region, parentData, data, first)
       local progress = symbol and self.subTextFormatters and self.subTextFormatters[symbol]
       local whole = progress and Private.wholeSecondProgressFormatters
         and Private.wholeSecondProgressFormatters[progress]
+      local threshold = whole and whole.threshold
+      local round = whole and whole.round
       local replace = Private.ReplacePlaceHolders
       UpdateText = function(frameTick)
         local tick = frameTick == true
@@ -301,7 +303,7 @@ local function modify(parent, region, parentData, data, first)
         local state = parent.state
         if trigger then state = parent.states and parent.states[trigger] end
         local reused = false
-        if tick and whole and textStr == template and self.subTextFormatters
+        if tick and round and textStr == template and self.subTextFormatters
           and self.subTextFormatters[symbol] == progress
           and Private.ReplacePlaceHolders == replace and state and state.show ~= false
           and state.progressType == "timed" and not state.p then
@@ -311,7 +313,7 @@ local function modify(parent, region, parentData, data, first)
           -- Keep sub-second precision, the 60 -> 1:00 boundary and
           -- time-point formats on their original path.
           local second = type(value) == "number" and value > 0 and value <= 60
-            and value >= whole.threshold and whole.round(value)
+            and value >= threshold and round(value)
           if second and second == lastSecond then
             textStr, reused = lastFormatted, true
           else
@@ -323,7 +325,10 @@ local function modify(parent, region, parentData, data, first)
           lastSecond = nil
         end
         local font = text:GetFont()
-        local value = font and WeakAuras.ReplaceRaidMarkerSymbols(textStr)
+        -- A reused whole-second token contains only digits. Custom marker
+        -- handlers must still run even when the number has not changed.
+        local value = font and (reused and WeakAuras.ReplaceRaidMarkerSymbols == Private.stockRaidMarkerSymbols
+          and textStr or WeakAuras.ReplaceRaidMarkerSymbols(textStr))
         if phase then phaseFinish(m, token) end
         if reused and m then Private.LabCount(m, "text_format_reuse") end
         if font then

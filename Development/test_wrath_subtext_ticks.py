@@ -28,7 +28,10 @@ def prepare(engine, lab=None):
     Private.aurabarAnchor=funcs.AnchorSubRegion
     Private.GetProgressSourceFor=function()if timePoint then return {1,'timer'}end end
     Private.point_types={CENTER=true,LEFT=true,RIGHT=true}
-    WeakAuras.ReplaceRaidMarkerSymbols=function(s)return s end
+    local markers=0
+    WeakAuras.ReplaceRaidMarkerSymbols=function(s)markers=markers+1;return s end
+    Private.stockRaidMarkerSymbols=WeakAuras.ReplaceRaidMarkerSymbols
+    function markerCalls()return markers end
     writes,anchors=0,0
     text={SetText=function(self,s)writes=writes+1;self.live=s end,
       GetText=function(self)return self.live end,GetFont=function()return true end,
@@ -97,6 +100,18 @@ class Cases:
         realm=nil
         name,r=WeakAuras.UnitNameWithRealm('target')
         assert(n==102 and r=='server' and name=='other')
+        """)
+
+    def test_numeric_reuse_respects_external_marker_replacements(self):
+        prepare(self.engine).execute("""
+        step(9.8);step(9.7)
+        assert(markerCalls()==1 and text.live=='9')
+        local stock=WeakAuras.ReplaceRaidMarkerSymbols
+        WeakAuras.ReplaceRaidMarkerSymbols=function(s)return s..' external' end
+        region:FrameTick();assert(text.live=='9 external')
+        WeakAuras.ReplaceRaidMarkerSymbols=stock
+        step(9.6);assert(markerCalls()==1 and text.live=='9')
+        step(8.7);assert(markerCalls()==2)
         """)
 
     def test_exact_bucket_boundaries_and_invalidation(self):

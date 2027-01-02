@@ -6203,6 +6203,8 @@ function WeakAuras.ReplaceRaidMarkerSymbols(txt)
   end
 end
 
+Private.stockRaidMarkerSymbols = WeakAuras.ReplaceRaidMarkerSymbols
+
 function Private.ReplaceLocalizedRaidMarkers(txt)
   local start = 1
 
