@@ -930,6 +930,7 @@
   "python_tests": [
     "Development/test_wrath_auras.py",
     "Development/test_wrath_meter.py",
+    "Development/test_wrath_generic_meter.py",
     "Development/test_wrath_cleu.py",
     "Development/test_wrath_timers.py",
     "Development/test_upstream_models.py",
