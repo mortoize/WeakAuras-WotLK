@@ -331,6 +331,24 @@ class Cases:
             assert(counts.row_diff==1 and not counts.row_same and First('p').stacks~=88)
             """)
 
+    def test_aura_detail_initial_delta_and_rebuild(self):
+        self.load('verify')("""
+        MortoizeLabMeter.auraDetail=true
+        Add('p');Add('t','target');Tick()
+        assert(starts.aura_seed==1 and not starts.aura_rebuild)
+        server.A.HELPFUL[1].applications=4
+        Emit('UNIT_AURA','player')
+        Emit('UNIT_AURA_DELTA','target',{updatedAuraInstanceIDs={101}})
+        Tick()
+        assert(First('p').stacks==4 and starts.aura_delta==1 and starts.aura_rebuild==1)
+        Emit('UNIT_AURA_DELTA','target',{isFullUpdate=true});Tick()
+        assert(starts.aura_rebuild==2)
+        for k,v in pairs(starts) do assert(ends[k]==v) end
+        MortoizeLabMeter.auraDetail=false
+        Emit('UNIT_AURA','player');Tick()
+        assert(starts.aura_rebuild==2 and starts.read==4 and bad==0)
+        """)
+
     def test_orders_alias_multiple_and_errors(self):
         self.load()("""
         Add('p'); Add('t','target'); Tick()

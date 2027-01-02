@@ -287,3 +287,28 @@ class read in the current evaluation only. Fixed CLEU and FRAME_UPDATE
 profiling labels retain the existing scopes. Ready stock single-trigger
 Cooldown Progress (Spell) icon %p labels may release FrameTick after a
 confirmed empty 0/0 state. Update remains subscribed to resume on change.
+
+## RC11
+
+The optional controllerDetail session accepts the current controller's
+WrathControllerProbe(route, cause, 22) through a fixed allowlist. The
+controller_v22 count covers fast and refresh frame decisions. A broadcast
+can also come from events. Do not equate broadcasts or direction samples
+with frame counts. Route reports are diagnostic and never govern a trigger.
+TextState(uid, kind) reports active, zero, paused, hidden or unknown for
+supported progress labels on updates, sampled ticks and explicit hides.
+
+With auraDetail, aura_seed and aura_rebuild are nested in read. A seed is a
+first read without retryAt. All subsequent full reads, including retries,
+are rebuilds. aura_delta is nested in apply. Do not sum parent and child
+times. Failed protected calls also close the corresponding scope.
+
+The stock Power path resolves the private helper table once per evaluation.
+Current and maximum resource still come from live calls even for the same
+unit at the same timestamp. Spell cost follows its existing explicit events.
+A second trigger can observe different resources in the same frame.
+The hitbox checker likewise remains live. The offline range fixture executes
+the bundled spell, minimum-range, item and interaction checkers with mock
+host responses. Shared library replacements can differ in game. A short CLEU
+without a verifiable current callback remains unqualified. A latest-event
+getter and matching timestamp alone cannot reconstruct missing context.

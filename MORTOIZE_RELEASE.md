@@ -1,3 +1,16 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC11
+
+Stock Power triggers read current and maximum values together on every
+evaluation. There is no frame cache for these values. Standard whole-second
+timers can reuse validated minute labels up to 24 hours. Updates invalidate
+the label and the timer is still read every tick.
+
+Opt-in Lua Lab support adds controller path counters, text state samples and
+separate timings for initial aura reads, delta application and later reads.
+Legacy hitbox checks and combat log callback behavior are unchanged. Recheck
+timing and combat behavior in game. Optional controller attribution requires
+a matching aura and meter.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize-RC10
 
 Range Check resolves live hitbox bounds and optional display geometry in a

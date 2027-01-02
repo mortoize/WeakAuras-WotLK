@@ -25,6 +25,8 @@ class Cases:
         """+code+"""
         }
         Private.ExecEnv={PowerSpec=function()return nil,nil end}
+        """ + fixture.section((fixture.ROOT/'WeakAuras/LibSpecializationWrapper.lua').read_text('utf-8-sig'),
+                              'function Private.ExecEnv.PowerValues(', '-- Power needs both') + """
         local p=definitions.Power
         local t={unit='player',event='Power',use_showCost=true}
         local events=p.events(t)

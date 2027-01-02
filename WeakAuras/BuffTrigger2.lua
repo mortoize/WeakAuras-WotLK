@@ -2121,8 +2121,21 @@ do
     local m = labMeter()
     if not m then return pcall(fn, ...) end
     Private.LabCount(m, scope)
+    -- Detail is nested under the original scope. Classify before the call
+    -- since a successful read advances the revision and clears retryAt.
+    local detail
+    if rawget(m, "auraDetail") == true then
+      if scope == "apply" then
+        detail = "aura_delta"
+      elseif scope == "read" then
+        local _, _, entry = ...
+        detail = entry.revision == 0 and not entry.retryAt and "aura_seed" or "aura_rebuild"
+      end
+    end
     local t = Private.LabStart(m, scope)
+    local nested = detail and Private.LabStart(m, detail)
     local ok = pcall(fn, ...)
+    if detail then Private.LabFinish(m, detail, nested) end
     Private.LabFinish(m, scope, t)
     return ok
   end

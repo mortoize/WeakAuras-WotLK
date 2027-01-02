@@ -55,6 +55,73 @@ class Cases:
         f(state,'FRAME_UPDATE');assert(not state.nativeDistance and counts.distance_seed==1)
         """)
 
+    def test_controller_only_fixed_keys_during_opt_in(self):
+        self.world().execute(METER + """
+        local probe=WeakAuras.WrathControllerProbe
+        probe("fast",nil,22)
+        m.controllerDetail=true
+        probe("fast",nil,21)
+        probe("not_a_route",nil,22)
+        assert(not next(counts))
+        local labels={}
+        function m:Count(addon,k,n)
+          assert(addon=='WA' and n==1)
+          labels[k]=(labels[k] or 0)+1
+        end
+        probe("fast","turn",22)
+        probe("broadcast",nil,22)
+        probe("refresh","no_target",22)
+        probe("refresh","arbitrary",22)
+        assert(labels.controller_fast==1 and labels.controller_broadcast==1)
+        assert(labels.controller_refresh==2 and labels.controller_v22==3)
+        assert(labels.controller_reason_no_target==1 and not labels.controller_reason_turn)
+        assert(not labels.controller_reason_arbitrary)
+        m.Count=function()error("optional")end
+        probe("refresh","target",22)
+        MortoizeLabMeter=nil
+        probe("fast",nil,22)
+        """)
+
+    def test_real_library_spell_item_interact_and_minimum(self):
+        source=(fixture.ROOT/'WeakAuras/Libs/LibRangeCheck-2.0/LibRangeCheck-2.0.lua').read_text('utf-8-sig')
+        self.world().execute("""
+        local lib=LibStub('LibRangeCheck-2.0')
+        local spell,item,interact=0,0,0
+        local function IsSpellInRange(_,_,unit)spell=spell+1;return World.spell end
+        local function IsItemInRange(_,unit)item=item+1;return World.item end
+        local function CheckInteractDistance(unit,index)interact=interact+1;return World.close end
+        local function UnitCanAttack()return World.hostile end
+        local function UnitCanAssist()return not World.hostile end
+        local function UnitIsDeadOrGhost()return World.ghost end
+        """+fixture.section(source,"local minRangeCheck =", "-- helper functions")
+           +fixture.section(source,"local function getRange(unit,", "local function updateCheckers")
+           +fixture.section(source,"function lib:GetRange(unit)", "-- keep this for compatibility")+"""
+        lib.harmRC={{range=40,checker=checkers_Spell[1]},{range=20,checker=checkers_Item[2]},
+          {range=8,checker=checkers_Interact[3]}}
+        lib.miscRC={{range=8,checker=checkers_Interact[3]}}
+        lib.friendRC={{range=30,minRange=5,checker=checkers_SpellWithMin[4]}}
+        local f=BuildRange('target','<=','8')
+        local state={}
+        World.hostile=true;World.spell=1;World.item=1;World.close=true
+        assert(f(state,'FRAME_UPDATE') and state.nativeDistance==13 and state.maxRange==8)
+        World.close=false
+        assert(not f(state,'FRAME_UPDATE'))
+        World.item=0
+        assert(not f(state,'FRAME_UPDATE'))
+        World.spell=0
+        assert(not f(state,'FRAME_UPDATE'))
+        assert(spell==4 and item==3 and interact==2)
+        World.close=true;World.hostile=false
+        assert(f(state,'FRAME_UPDATE') and state.maxRange==5)
+        World.ghost=true
+        assert(f(state,'FRAME_UPDATE') and state.maxRange==8 and spell==5 and interact==4)
+        World.visible.target=false
+        f(state,'FRAME_UPDATE')
+        assert(state.nativeDistance==nil)
+        World.exists.target=false
+        assert(not f(state,'FRAME_UPDATE') and interact==5)
+        """)
+
     def test_range_reader_overrides_and_live_thresholds(self):
         self.world().execute(METER + """
         local state={}
@@ -143,6 +210,14 @@ class Cases:
         s.changed=false
         for i=1,100 do assert(f(s,'FRAME_UPDATE','player') and not s.changed) end
         assert(World.reads==101 and World.classes==101 and s.class=="DEATHKNIGHT")
+        -- Same timestamp, different resource, provider and capacity.
+        UnitPower=function() return 99 end
+        UnitPowerMax=function() return 135 end
+        assert(f(s,'FRAME_UPDATE','player') and s.power==99 and s.total==135 and s.deficit==36)
+        UnitPower=function()return value end
+        UnitPowerMax=function() return 0 end
+        assert(f(s,'FRAME_UPDATE','player') and s.power==10 and s.total==1)
+        UnitPowerMax=function() return 100 end
         World.frost=3;World.role='tank';value=24;mark=1;kind=0;cost=9
         World.guids.player='P00000000002'
         assert(f(s,'FRAME_UPDATE','player') and s.changed and s.power==24 and s.cost==8)
@@ -373,6 +448,8 @@ class Cases:
         code = (fixture.ROOT / 'WeakAuras/Prototypes.lua').read_text('utf-8-sig')
         self.lua.execute("""
         Private.ExecEnv={PowerSpec=function()return nil,nil end}
+        """ + fixture.section((fixture.ROOT/'WeakAuras/LibSpecializationWrapper.lua').read_text('utf-8-sig'),
+                              'function Private.ExecEnv.PowerValues(', '-- Power needs both') + """
         local constants={};local L=WeakAuras.L;WeakAuras.newFeatureString=""
         local unitHelperFunctions={SpecificUnitCheck=function()return "" end}
         local definitions={

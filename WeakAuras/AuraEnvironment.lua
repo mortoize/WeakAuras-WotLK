@@ -13,6 +13,23 @@ function WeakAuras.GetWrathTargetRange(swingType)
   return Private.GetWrathTargetRange(swingType)
 end
 
+-- Fixed vocabulary only. A custom aura can report a path but cannot pass
+-- arbitrary keys, payloads, callbacks or identifiers into the meter.
+local controllerReasons = {
+  no_target=true, hidden=true, geometry=true, melee=true, target=true,
+  expired=true, turn=true, combat=true, position=true, state=true,
+}
+function WeakAuras.WrathControllerProbe(route, cause, revision)
+  if revision ~= 22 or (route ~= "fast" and route ~= "refresh" and route ~= "broadcast") then return end
+  local m = rawget(_G, "MortoizeLabMeter")
+  if type(m) ~= "table" or rawget(m, "controllerDetail") ~= true or Private.GetLabMeter() ~= m then return end
+  Private.LabCount(m, "controller_" .. route)
+  if route ~= "broadcast" then Private.LabCount(m, "controller_v22") end
+  if route == "refresh" and type(cause) == "string" and controllerReasons[cause] then
+    Private.LabCount(m, "controller_reason_" .. cause)
+  end
+end
+
 function WeakAuras.GetWrathTargetDirection()
   return Private.GetWrathTargetDirection()
 end

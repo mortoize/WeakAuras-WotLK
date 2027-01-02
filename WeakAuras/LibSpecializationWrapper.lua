@@ -96,6 +96,13 @@ if LibSpec then
   LibSpec.RegisterCallback(Private.LibSpecWrapper, "LibGroupTalents_RoleChange", "CallbackHandler")
 end
 
+-- The generated Power prototype requests a pair of values together. Keep
+-- both API lookups live even when two triggers run in a single frame.
+function Private.ExecEnv.PowerValues(unit, kind)
+  local value = UnitPower(unit, kind)
+  return value, math.max(1, UnitPowerMax(unit, kind))
+end
+
 -- Power needs both values on every frame. The stock wrapper resolves the
 -- same talent tree in both calls. Do it once, preserving replacement readers.
 local spec, specRole = Private.LibSpecWrapper.SpecForUnit, Private.LibSpecWrapper.SpecRolePositionForUnit

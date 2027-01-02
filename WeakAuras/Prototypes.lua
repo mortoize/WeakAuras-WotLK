@@ -2967,6 +2967,7 @@ Private.event_prototypes = {
         if unit ~= "player" then unit = string.lower(unit) end
         local name, realm = WeakAuras.UnitNameWithRealm(unit)
         local smart = %s
+        local powerEnv = Private.ExecEnv
         local powerType = %s
         local unitPowerType = %s;
         local powerTypeToCheck = powerType or unitPowerType;
@@ -3002,8 +3003,7 @@ Private.event_prototypes = {
         ]])
       else
         table.insert(ret, [[
-          local power = UnitPower(unit, powerType)
-          local total = math.max(1, UnitPowerMax(unit, powerType))
+          local power, total = powerEnv.PowerValues(unit, powerType)
         ]])
       end
 
@@ -3026,7 +3026,7 @@ Private.event_prototypes = {
       end
 
       if trigger.unit == "player" or trigger.unit == "group" or trigger.unit == "raid" or trigger.unit == "party" then
-        table.insert(ret, "local powerSpec, powerRole, powerClass = Private.ExecEnv.PowerSpec(unit)\n")
+        table.insert(ret, "local powerSpec, powerRole, powerClass = powerEnv.PowerSpec(unit)\n")
       else
         table.insert(ret, "local powerClass\n")
       end
@@ -3209,7 +3209,7 @@ Private.event_prototypes = {
         type = "string",
         multiline = true,
         store = true,
-        init = "Private.ExecEnv.PowerNpcID(unit)",
+        init = "powerEnv.PowerNpcID(unit)",
         conditionType = "string",
         preamble = "local npcIdChecker = Private.ExecEnv.ParseStringCheck(%q)",
         test = "npcIdChecker:Check(npcId)",
