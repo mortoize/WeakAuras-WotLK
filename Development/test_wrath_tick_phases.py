@@ -76,6 +76,16 @@ class Cases:
         assert(labels.controller_refresh==2 and labels.controller_v22==3)
         assert(labels.controller_reason_no_target==1 and not labels.controller_reason_turn)
         assert(not labels.controller_reason_arbitrary)
+        probe("fast","no_target",23)
+        assert(not labels.controller_idle and not labels.controller_v23)
+        m.controllerIdle=true
+        probe("fast","no_target",23)
+        probe("fast",nil,23)
+        probe("broadcast",nil,23)
+        probe("refresh","target",23)
+        assert(labels.controller_idle==1 and labels.controller_v23==3)
+        assert(labels.controller_reason_target==1)
+        assert(labels.controller_fast==3 and labels.controller_broadcast==2)
         m.Count=function()error("optional")end
         probe("refresh","target",22)
         MortoizeLabMeter=nil
@@ -120,6 +130,29 @@ class Cases:
         assert(state.nativeDistance==nil)
         World.exists.target=false
         assert(not f(state,'FRAME_UPDATE') and interact==5)
+        """)
+
+    def test_missing_target_abba_fresh_on_same_timestamp_retarget(self):
+        self.world().execute(METER + """
+        m.engineCompare=true
+        local f=BuildRange('target','<=','8')
+        local s={}
+        for i,v in ipairs({true,false,false,true}) do
+          m.engineBaseline=v
+          World.exists.target=true;World.legacyMin=5;World.legacyMax=8
+          World.positions.target={0,i,0,0}
+          assert(f(s,'FRAME_UPDATE') and s.nativeDistance==i)
+          World.exists.target=false;World.legacyMin=nil;World.legacyMax=nil
+          assert(not f(s,'FRAME_UPDATE'))
+        end
+        assert(#World.rangeCalls==8 and counts.display_distance==6)
+        assert(counts.engine_a==4 and counts.engine_b==4)
+        local replaced=0
+        m.engineBaseline=false
+        WeakAuras.GetWrathDisplayDistance=function()replaced=replaced+1 end
+        assert(not f(s,'FRAME_UPDATE') and replaced==1)
+        WeakAuras.GetWrathDisplayDistanceFields=function()replaced=replaced+1 end
+        assert(not f(s,'FRAME_UPDATE') and replaced==2)
         """)
 
     def test_range_reader_overrides_and_live_thresholds(self):
@@ -171,7 +204,7 @@ class Cases:
     def test_generated_dk_cost_live_role_mark_and_provider_replacement(self):
         lua=self.world()
         lua.execute("""
-        Private.ExecEnv={ParseNameCheck=function()end,ParseStringCheck=function()end}
+        Private.ExecEnv={EngineBaseline=Private.ExecEnv.EngineBaseline,ParseNameCheck=function()end,ParseStringCheck=function()end}
         Private.specIDByClassAndTree={DEATHKNIGHT={250,251,252}}
         WeakAuras.IsLibsOK=function()return true end
         WeakAuras.LGT={RegisterCallback=function()end,
@@ -227,6 +260,20 @@ class Cases:
         assert(f(s,'FRAME_UPDATE','player') and s.specId==333 and s.role=='tank')
         World.exists.player=false
         assert(not f(s,'FRAME_UPDATE','player'))
+        World.exists.player=true
+        """ + METER + """
+        m.engineCompare=true
+        local order=''
+        WeakAuras.UnitNameWithRealm=function()order=order..'n';return 'y','realm' end
+        UnitPowerType=function()order=order..'k';return 6 end
+        UnitPower=function(_,k)assert(k==nil);order=order..'p';return value end
+        UnitPowerMax=function(_,k)assert(k==nil);order=order..'m';return 200 end
+        for i,v in ipairs({true,false,false,true}) do
+          value=i;order='';m.engineBaseline=v
+          assert(f(s,'FRAME_UPDATE','player') and order=='nkpm')
+          assert(s.name=='y' and s.realm=='realm' and s.powertype==6 and s.power==i and s.total==200)
+        end
+        assert(counts.engine_a==2 and counts.engine_b==2)
         """)
 
     def test_quiet_frames_repair_overlay_and_keep_custom_callbacks(self):

@@ -1,3 +1,15 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC12
+
+Range Check clears cached target geometry when both bounds are missing and
+the target is gone. Hitbox checks stay live every frame. Dynamic Power reads
+name, primary type, value and capacity together. Event dispatch avoids
+unneeded throttle and delay lookups. Confirmed idle stock spell, rune and
+target aura labels can wait for state updates. Custom labels keep running.
+
+Lua Lab can observe Controller 22 and 23 and alternate baseline and candidate
+evaluations. No trigger or API request is replayed to time a second path.
+Actual frame cost and raid behavior remain to be tested in game.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize-RC11
 
 Stock Power triggers read current and maximum values together on every

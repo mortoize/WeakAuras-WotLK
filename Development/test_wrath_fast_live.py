@@ -9,6 +9,24 @@ import wrath_cleu_fixture as cleu
 
 
 class Cases:
+    def test_scheduling_only_resolves_enabled_positive_delays(self):
+        code=(cleu.ROOT/'WeakAuras/GenericTrigger.lua').read_text('utf-8-sig')
+        cleu.vm(self.engine).execute("""
+        local n=0
+        local GenericTrigger={GetPrototype=function(t)n=n+1;return t.prototype end}
+        """+cleu.section(code,"function GenericTrigger.GetDelay(data)", "function GenericTrigger.GetTsuConditionVariables")+"""
+        local t={delay=2,prototype={delayEvents=true}}
+        local data={event='TEST',trigger=t}
+        assert(GenericTrigger.GetDelay(data)==0 and n==0)
+        t.use_delay=true;t.delay=0
+        assert(GenericTrigger.GetDelay(data)==0 and n==0)
+        t.delay='2';assert(GenericTrigger.GetDelay(data)==0 and n==0)
+        t.delay=1;assert(GenericTrigger.GetDelay(data)==1 and n==1)
+        t.prototype=nil;assert(GenericTrigger.GetDelay(data)==0 and n==2)
+        t.prototype={delayEvents=false};assert(GenericTrigger.GetDelay(data)==0 and n==3)
+        data.event=nil;assert(GenericTrigger.GetDelay(data)==0 and n==3)
+        """)
+
     def test_fixed_and_composed_profile_scopes(self):
         cleu.vm(self.engine).execute("""
         local stack={}

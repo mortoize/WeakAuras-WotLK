@@ -1143,7 +1143,7 @@ function Private.ScanEventsInternal(event_list, event, arg1, arg2, ... )
     local updateTriggerState = false;
     for triggernum, data in pairs(triggers) do
       if event == "FRAME_UPDATE" then
-        if checkOnUpdateThrottle(data) then
+        if not data.onUpdateThrottle or checkOnUpdateThrottle(data) then
           local allStates = WeakAuras.GetTriggerStateForTrigger(id, triggernum);
           if (RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2, ...)) then
             updateTriggerState = true
@@ -4781,12 +4781,10 @@ end
 ---@type fun(data: auraData): number?
 function GenericTrigger.GetDelay(data)
   if data.event then
-    local prototype = GenericTrigger.GetPrototype(data.trigger)
-    if prototype and prototype.delayEvents then
-      local trigger = data.trigger
-      if trigger.use_delay and type(trigger.delay) == "number" and trigger.delay > 0 then
-        return trigger.delay
-      end
+    local trigger = data.trigger
+    if trigger.use_delay and type(trigger.delay) == "number" and trigger.delay > 0 then
+      local prototype = GenericTrigger.GetPrototype(trigger)
+      if prototype and prototype.delayEvents then return trigger.delay end
     end
   end
   return 0

@@ -224,6 +224,83 @@ class Cases:
         assert(text.live=='Cooldown 19' and counts.text_format_reuse==n)
         """)
 
+    def test_live_spell_show_omitted_mixed_trigger_switch_and_recovery(self):
+        spell_icon(self.engine).execute("""
+        local custom={type='custom'}
+        parentData.triggers={{trigger=custom},{trigger=spell}}
+        configure('p',0,true);region:ConfigureSubscribers()
+        local function set(src,i,shown)
+          parent.state={trigger=src,triggernum=i,show=shown,progressType='timed',duration=0,expirationTime=0}
+          events:Notify('Update')
+        end
+        set(spell,2)
+        assert(text.live=='' and events:HasSubscribers('Update') and not events:HasSubscribers('FrameTick'))
+        set(custom,1);assert(events:HasSubscribers('FrameTick'))
+        set(spell,1);assert(events:HasSubscribers('FrameTick'))
+        set(nil,2);assert(events:HasSubscribers('FrameTick'))
+        set(spell,2,false);assert(events:HasSubscribers('FrameTick'))
+        set(spell,2);assert(not events:HasSubscribers('FrameTick'))
+        parent.state.duration=40;parent.state.expirationTime=Now+31
+        events:Notify('Update');assert(text.live=='31' and #events.events.FrameTick==1)
+        parent.state.expirationTime=Now+29
+        events:Notify('FrameTick');assert(text.live=='29')
+        set(spell,2);assert(text.live=='' and not events:HasSubscribers('FrameTick'))
+        """)
+
+    def test_six_live_runes_keep_independent_grace_and_ready_lifecycles(self):
+        spell_icon(self.engine).execute("""
+        parentData.regionType='aurabar';parent.AnchorSubRegion=Private.aurabarAnchor
+        for slot=1,6 do
+          local rune={type='unit',event='Death Knight Rune',use_rune=true,rune=slot,genericShowOn='showAlways'}
+          local grace={type='custom'}
+          parentData.triggers={{trigger=rune},{trigger={}}, {trigger=grace}}
+          parent.state={trigger=rune,triggernum=1,duration=0,expirationTime=0,progressType='timed'}
+          parent.states={[1]=parent.state,[3]={trigger=grace,triggernum=3,duration=2.5,
+            expirationTime=Now+2.5,progressType='timed'}}
+          configure('p',0,true);region:ConfigureSubscribers()
+          assert(not events:HasSubscribers('FrameTick') and text.live=='')
+          local w=writes
+          for i=1,120 do events:Notify('FrameTick') end
+          assert(writes==w)
+          configure('3.p',60,true);region:ConfigureSubscribers()
+          assert(events:HasSubscribers('FrameTick') and text.live=='2.5')
+          configure('p',0,true);region:ConfigureSubscribers()
+          assert(not events:HasSubscribers('FrameTick') and text.live=='')
+          parent.state.duration=10;parent.state.expirationTime=Now+10
+          events:Notify('Update');assert(text.live=='10' and #events.events.FrameTick==1)
+          parent.state.expirationTime=Now+8.9
+          events:Notify('FrameTick');assert(text.live=='8')
+          rune.use_rune=false;parent.state.duration=0;parent.state.expirationTime=0
+          events:Notify('Update');assert(events:HasSubscribers('FrameTick'))
+        end
+        """)
+
+    def test_target_debuff_absent_shapes_preserve_custom_update_and_sibling(self):
+        spell_icon(self.engine).execute("""
+        local aura={type='aura2',unit='target',matchesShowOn='showAlways'}
+        parentData.triggers={{trigger=aura}}
+        parent.customTextFunc=function()end
+        local custom,sibling=0,0
+        Private.RunCustomTextFunc=function()custom=custom+1;return {} end
+        events:AddSubscriber('FrameTick',{FrameTick=function() sibling=sibling+1 end})
+        parent.state={trigger=aura,triggernum=1,active=false,duration=0,expirationTime=math.huge,progressType='timed'}
+        configure('p',3,true);region:ConfigureSubscribers()
+        assert(custom==1 and text.live=='' and #events.events.FrameTick==1)
+        for i=1,10 do events:Notify('FrameTick') end
+        assert(sibling==10)
+        parent.values.customTextUpdated=false
+        parent.state.active=true;parent.state.duration=12;parent.state.expirationTime=Now+2.4
+        events:Notify('Update');assert(custom==2 and #events.events.FrameTick==2 and text.live=='2.4')
+        parent.state.expirationTime=Now+2.1;events:Notify('FrameTick')
+        assert(sibling==11 and text.live=='2.1')
+        parent.state.duration=nil;parent.state.expirationTime=math.huge
+        parent.state.progressType=nil;parent.state.active=false
+        events:Notify('Update');assert(text.live=='' and #events.events.FrameTick==1)
+        parent.state.active=true;events:Notify('Update');assert(#events.events.FrameTick==2)
+        parent.state.active=false;aura.unit='player'
+        events:Notify('Update');assert(#events.events.FrameTick==2)
+        """)
+
     def test_ready_spell_suspends_only_its_tick_and_restarts_immediately(self):
         spell_icon(self.engine).execute("""
         assert(text.live=='' and writes==1 and not events:HasSubscribers('FrameTick'))

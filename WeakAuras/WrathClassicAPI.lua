@@ -510,6 +510,16 @@ local function removeDisplayDistance(unit)
   end
 end
 
+-- Only Range Check's missing-target fast path may discard an entry.
+-- No assumed hitbox or fabricated distance, even for an immediate retarget.
+function Private.DropMissingRangeTarget()
+  if type(UnitExists) ~= "function" then return false end
+  local ok, exists = pcall(UnitExists, "target")
+  if not ok or exists then return false end
+  removeDisplayDistance("target")
+  return true
+end
+
 local function copyDistance(value)
   return { distance2D = value.distance2D, distance3D = value.distance3D,
     sampleTime = value.sampleTime, kind = value.kind }

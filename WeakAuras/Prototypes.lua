@@ -37,11 +37,23 @@ function WeakAuras.GetRange(unit, checkVisible)
   return LibRangeCheck:GetRange(unit, checkVisible);
 end
 
--- Measure only generated Range Check bounds, never other GetRange users.
--- The live hitbox library is called exactly once, even in paired sessions.
+-- An optional ABBA session chooses the path before any live reader runs.
+-- Never replay a trigger to time it twice.
+local function engineBaseline(m)
+  if type(m) ~= "table" or rawget(m, "engineCompare") ~= true or Private.GetLabMeter() ~= m then
+    return false
+  end
+  local baseline = rawget(m, "engineBaseline") == true
+  Private.LabCount(m, baseline and "engine_a" or "engine_b")
+  return baseline
+end
+Private.ExecEnv.EngineBaseline = engineBaseline
+
+-- The live hitbox library is called exactly once even in paired sessions.
 local stockGetRange = WeakAuras.GetRange
 function Private.ExecEnv.RangeState(unit)
   local m = rawget(_G, "MortoizeLabMeter")
+  local baseline = m and engineBaseline(m)
   local reader = WeakAuras.GetRange
   local low, high
   if type(m) == "table" and rawget(m, "rangeDetail") == true
@@ -64,6 +76,12 @@ function Private.ExecEnv.RangeState(unit)
   -- Resolve both live readers here so generated code crosses the sandbox once.
   -- Display geometry never participates in the threshold decision.
   local fields = WeakAuras.GetWrathDisplayDistanceFields
+  if not baseline and low == nil and high == nil and unit == "target"
+      and reader == stockGetRange and fields == Private.stockDistanceFields
+      and WeakAuras.GetWrathDisplayDistance == Private.stockDistanceReader
+      and Private.DropMissingRangeTarget and Private.DropMissingRangeTarget() then
+    return 0, 999
+  end
   if type(fields) == "function" then
     return low or 0, high or 999, fields(unit)
   end
@@ -2965,14 +2983,16 @@ Private.event_prototypes = {
       table.insert(ret, ([=[
         local WeakAuras = WeakAuras
         if unit ~= "player" then unit = string.lower(unit) end
-        local name, realm = WeakAuras.UnitNameWithRealm(unit)
+        local name, realm
+        %s
         local smart = %s
         local powerEnv = Private.ExecEnv
         local powerType = %s
         local unitPowerType = %s;
         local powerTypeToCheck = powerType or unitPowerType;
-      ]=]):format(trigger.unit == "group" and "true" or "false", powerType or "nil",
-          fixed and "nil" or "UnitPowerType(unit)"))
+      ]=]):format(powerType ~= nil and "name, realm = WeakAuras.UnitNameWithRealm(unit)" or "",
+          trigger.unit == "group" and "true" or "false", powerType or "nil",
+          (fixed or powerType == nil) and "nil" or "UnitPowerType(unit)"))
       -- Combo Points
       if powerType == 4 then
         local _, class = UnitClass("player")
@@ -3000,6 +3020,19 @@ Private.event_prototypes = {
         table.insert(ret, [[
           local power = UnitPower(unit, 4)
           local total = math.max(1, UnitPowerMax(unit, 4))
+        ]])
+      elseif powerType == nil then
+        -- Dynamic primary resources still use the nil kind for the numeric
+        -- reads. Every evaluation observes the current type before both.
+        table.insert(ret, [[
+          local baseline, power, total
+          baseline, name, realm, unitPowerType, power, total = powerEnv.PowerPrimary(unit)
+          if baseline then
+            name, realm = WeakAuras.UnitNameWithRealm(unit)
+            unitPowerType = UnitPowerType(unit)
+            power, total = powerEnv.PowerValues(unit, nil)
+          end
+          powerTypeToCheck = unitPowerType
         ]])
       else
         table.insert(ret, [[

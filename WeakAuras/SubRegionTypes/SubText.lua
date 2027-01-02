@@ -177,6 +177,40 @@ function Private.LabTextState(m, uid, state, hidden)
   pcall(observe, m, uid, kind)
 end
 
+-- UpdatedTriggerState binds the actual active trigger to each live state.
+-- Its presence in the state list means "shown" even if show is omitted.
+-- Never infer a mixed aura's active source from the first trigger.
+local function idleProgress(state, triggers, regionType, customText)
+  if not state or state.show == false or state.paused or state.p then return false end
+  local index = state.triggernum
+  local entry = index and triggers[index]
+  local source = entry and entry.trigger
+  if state.trigger then
+    if state.trigger ~= source then return false end
+  elseif state.show and #triggers == 1 and (not index or index == 1) then
+    source = triggers[1].trigger
+  else
+    return false
+  end
+  if not source then return false end
+  if source.type == "aura2" then
+    -- BuffTrigger2.UpdateStateWithNoMatch produces two shapes, depending
+    -- on whether a previously matched state was reused. No time can elapse
+    -- in either one. Only the plain %p label sleeps, never a sibling %c.
+    return regionType == "icon" and source.unit == "target" and source.matchesShowOn == "showAlways"
+      and state.active == false and state.expirationTime == math.huge
+      and ((state.progressType == "timed" and state.duration == 0)
+        or (state.progressType == nil and state.duration == nil))
+  end
+  if customText or state.progressType ~= "timed" or state.duration ~= 0 or state.expirationTime ~= 0 then
+    return false
+  end
+  return (regionType == "icon" and source.type == "spell" and source.event == "Cooldown Progress (Spell)"
+      and not source.use_trackcharge)
+    or (regionType == "aurabar" and source.type == "unit" and source.event == "Death Knight Rune"
+      and source.use_rune and source.genericShowOn == "showAlways")
+end
+
 local function modify(parent, region, parentData, data, first)
   region:SetParent(parent)
   local text = region.text;
@@ -316,10 +350,7 @@ local function modify(parent, region, parentData, data, first)
       local threshold = whole and whole.threshold
       local round = whole and whole.round
       local replace = Private.ReplacePlaceHolders
-      local triggers = whole and template == "%p" and parentData.regionType == "icon" and parentData.triggers
-      local spell = triggers and #triggers == 1 and triggers[1] and triggers[1].trigger
-      local readyTimer = spell and spell.type == "spell" and spell.event == "Cooldown Progress (Spell)"
-        and not parent.customTextFunc and not spell.use_trackcharge
+      local triggers = whole and template == "%p" and parentData.triggers
       UpdateText = function(frameTick)
         local tick = frameTick == true
         local m = tick and Private.LabProfileMeter and Private.LabProfileMeter()
@@ -396,15 +427,14 @@ local function modify(parent, region, parentData, data, first)
         local anchored = region:Anchor(tick)
         if phase then phaseFinish(m, token) end
         if m and anchored then Private.LabCount(m, "text_anchor_reuse") end
-        -- A ready stock Spell emits (duration, expirationTime) = (0, 0).
-        -- After actually clearing the label, wait for the next state Update.
-        -- Never remove a subscriber while iterating the FrameTick list.
-        if not tick and readyTimer and region.FrameTick and region:IsShown() then
-          local idle = value == "" and state and state.show and state.progressType == "timed"
-            and state.duration == 0 and state.expirationTime == 0 and not state.paused and not state.p
-            and region.text_text == template and self.subTextFormatters.p == progress
-            and Private.ReplacePlaceHolders == replace and not parent.customTextFunc
+        -- Keep Update subscribed to wake the label synchronously on the
+        -- next state change, even after a source switch or clone reuse.
+        if not tick and triggers and region.FrameTick and region:IsShown() then
+          local idle = value == "" and region.text_text == template
+            and self.subTextFormatters and self.subTextFormatters.p == progress
+            and Private.ReplacePlaceHolders == replace
             and WeakAuras.ReplaceRaidMarkerSymbols == Private.stockRaidMarkerSymbols
+            and idleProgress(state, triggers, parentData.regionType, parent.customTextFunc)
           if idle then
             parent.subRegionEvents:RemoveSubscriber("FrameTick", region)
           else

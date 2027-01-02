@@ -312,3 +312,23 @@ the bundled spell, minimum-range, item and interaction checkers with mock
 host responses. Shared library replacements can differ in game. A short CLEU
 without a verifiable current callback remains unqualified. A latest-event
 getter and matching timestamp alone cannot reconstruct missing context.
+
+## RC12
+
+controllerIdle adds revision 23. controller_idle is a subset of controller_fast
+when the controller reports no_target. Older observers retain revision 22
+and never receive revision 23 counters. No inferred revision from broadcasts.
+
+engineCompare sessions select engineBaseline for each live Range Check and
+dynamic Power evaluation. engine_a and engine_b count these decisions, not
+frames. The baseline uses the prior dynamic resource path and display lookup.
+The candidate reads resource fields in one helper and skips display lookup
+only when the stock bounds are both nil, the target no longer exists and
+the original public readers remain installed. This still checks the hitbox.
+A missing target discards any cached geometry before an immediate retarget.
+Frame groups have different inputs, unlike same-value scalar replay.
+Both groups use the same event scheduling and idle label changes.
+
+A stock %p label can sleep after a confirmed empty ready spell, DK rune or
+target no-match sentinel. The bound trigger must agree with the active
+source. Update, sibling labels and custom text remain independent.

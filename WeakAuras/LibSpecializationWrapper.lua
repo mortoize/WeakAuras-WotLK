@@ -103,6 +103,15 @@ function Private.ExecEnv.PowerValues(unit, kind)
   return value, math.max(1, UnitPowerMax(unit, kind))
 end
 
+function Private.ExecEnv.PowerPrimary(unit)
+  local m = rawget(_G, "MortoizeLabMeter")
+  if m and Private.ExecEnv.EngineBaseline and Private.ExecEnv.EngineBaseline(m) then return true end
+  local name, realm = WeakAuras.UnitNameWithRealm(unit)
+  local primary = UnitPowerType(unit)
+  local value = UnitPower(unit, nil)
+  return false, name, realm, primary, value, math.max(1, UnitPowerMax(unit, nil))
+end
+
 -- Power needs both values on every frame. The stock wrapper resolves the
 -- same talent tree in both calls. Do it once, preserving replacement readers.
 local spec, specRole = Private.LibSpecWrapper.SpecForUnit, Private.LibSpecWrapper.SpecRolePositionForUnit
