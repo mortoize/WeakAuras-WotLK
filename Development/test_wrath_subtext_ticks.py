@@ -109,7 +109,77 @@ def add_subscribers(lua):
     return lua
 
 
+def spell_icon(engine):
+    lua=add_subscribers(prepare(engine))
+    lua.execute("""
+    parentData.regionType='icon'
+    spell={type='spell',event='Cooldown Progress (Spell)',genericShowOn='showAlways'}
+    parentData.triggers={{trigger=spell}}
+    parent.AnchorSubRegion=Private.iconAnchor
+    parent.icon={}
+    function ready()
+      parent.state={show=true,progressType='timed',triggernum=1,duration=0,expirationTime=0}
+      events:Notify('Update')
+    end
+    ready()
+    configure('p',0,true)
+    region:SetVisible(true)
+    """)
+    return lua
+
+
 class Cases:
+    def test_ready_spell_suspends_only_its_tick_and_restarts_immediately(self):
+        spell_icon(self.engine).execute("""
+        assert(text.live=='' and writes==1 and not events:HasSubscribers('FrameTick'))
+        assert(events:HasSubscribers('Update'))
+        for i=1,720 do events:Notify('FrameTick') end
+        assert(anchors==1 and writes==1 and not counts.text_reuse)
+        for i=1,8 do
+          parent.state.duration=20;parent.state.expirationTime=Now+20
+          events:Notify('Update')
+          assert(text.live=='20' and #events.events.FrameTick==1)
+          events:Notify('Update');assert(#events.events.FrameTick==1)
+          parent.state.expirationTime=Now+18.9
+          events:Notify('FrameTick');assert(text.live=='18')
+          ready()
+          assert(text.live=='' and not events:HasSubscribers('FrameTick'))
+          assert(#events.events.Update==1)
+        end
+        region:SetVisible(false)
+        assert(not events:HasSubscribers('Update'))
+        parent.state.duration=9;parent.state.expirationTime=Now+9
+        region:SetVisible(true)
+        assert(text.live=='9' and #events.events.FrameTick==1)
+        """)
+
+    def test_ready_spell_guards_and_other_subscribers(self):
+        spell_icon(self.engine).execute("""
+        local n=0
+        local peer={FrameTick=function()n=n+1 end}
+        events:AddSubscriber('FrameTick',peer)
+        for _,patch in ipairs({{paused=true},{duration=3},{expirationTime=Now+5},{p=1},
+          {progressType='static'},{show=false}}) do
+          ready();assert(#events.events.FrameTick==1)
+          for k,v in pairs(patch)do parent.state[k]=v end
+          events:Notify('Update')
+          assert(#events.events.FrameTick==2)
+          events:Notify('FrameTick')
+        end
+        assert(n==6)
+        ready();assert(#events.events.FrameTick==1)
+        spell.use_trackcharge=true;configure('p',0,true);region:ConfigureSubscribers()
+        assert(#events.events.FrameTick==2)
+        spell.use_trackcharge=false;spell.type='custom';configure('p',0,true);region:ConfigureSubscribers()
+        assert(#events.events.FrameTick==2)
+        spell.type='spell';parentData.triggers[2]={};configure('p',0,true);region:ConfigureSubscribers()
+        assert(#events.events.FrameTick==2)
+        parentData.triggers[2]=nil;configure('p',0,true);region:ConfigureSubscribers()
+        assert(#events.events.FrameTick==1)
+        WeakAuras.ReplaceRaidMarkerSymbols=function(s)return s end
+        ready();assert(#events.events.FrameTick==2)
+        """)
+
     def test_blood_rune_visibility_releases_ticks_and_refreshes_on_show(self):
         add_subscribers(prepare(self.engine)).execute("""
         region:SetVisible(false)

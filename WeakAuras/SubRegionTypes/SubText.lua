@@ -293,6 +293,10 @@ local function modify(parent, region, parentData, data, first)
       local threshold = whole and whole.threshold
       local round = whole and whole.round
       local replace = Private.ReplacePlaceHolders
+      local triggers = whole and template == "%p" and parentData.regionType == "icon" and parentData.triggers
+      local spell = triggers and #triggers == 1 and triggers[1] and triggers[1].trigger
+      local readyTimer = spell and spell.type == "spell" and spell.event == "Cooldown Progress (Spell)"
+        and not parent.customTextFunc and not spell.use_trackcharge
       UpdateText = function(frameTick)
         local tick = frameTick == true
         local m = tick and Private.LabProfileMeter and Private.LabProfileMeter()
@@ -355,6 +359,21 @@ local function modify(parent, region, parentData, data, first)
         local anchored = region:Anchor(tick)
         if phase then phaseFinish(m, token) end
         if m and anchored then Private.LabCount(m, "text_anchor_reuse") end
+        -- A ready stock Spell emits (duration, expirationTime) = (0, 0).
+        -- After actually clearing the label, wait for the next state Update.
+        -- Never remove a subscriber while iterating the FrameTick list.
+        if not tick and readyTimer and region.FrameTick and region:IsShown() then
+          local idle = value == "" and state and state.show and state.progressType == "timed"
+            and state.duration == 0 and state.expirationTime == 0 and not state.paused and not state.p
+            and region.text_text == template and self.subTextFormatters.p == progress
+            and Private.ReplacePlaceHolders == replace and not parent.customTextFunc
+            and WeakAuras.ReplaceRaidMarkerSymbols == Private.stockRaidMarkerSymbols
+          if idle then
+            parent.subRegionEvents:RemoveSubscriber("FrameTick", region)
+          else
+            parent.subRegionEvents:AddSubscriber("FrameTick", region)
+          end
+        end
       end
     end
 
