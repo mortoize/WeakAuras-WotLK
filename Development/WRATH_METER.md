@@ -170,6 +170,37 @@ nesting. No profiling hook, persistent index or display change is installed.
   a second event to the trigger engine. Neither comparison enables a live
   optimization or establishes a raid performance gain.
 
+## RC5 live behavior
+
+The default path and explicit profile now pass a complete validated 3.3.5
+combat log callback through unchanged (cleu_direct_hit). Incomplete or
+ambiguous headers retain the previous checks. Ordinary baseline and verify
+sessions exercise the prior adapter. An explicit profile can sample the
+getter for comparison without dispatching its output.
+
+On eligible stable player rows the live path can reuse sampled player facts
+during a single projection (fast_live). Initial loads, changes, recovery,
+watch changes and callbacks retain their guards. Ordinary baseline and
+verify stay on the original updater. The earlier candidate mode continues
+to exercise its separate skipping experiment.
+
+power_frame and range_frame count actual built-in generic frame executions
+during profiling. The player Power overlay reads costs on cast, queue and
+display-power events. cost_reuse requires the exact existing direction,
+width, offset and bounds for the original single overlay. Changed values
+including zero and absent costs are still processed immediately. The
+Range Check prototype reads scalar native distance, kind and timestamp
+from the same cache. Hitbox bounds, operators, sample freshness, partial
+API behavior and per-frame cadence are unchanged.
+
+text_reuse and text_write count SubText tick decisions. Only an identical
+formatted value that still matches the live font string can avoid SetText.
+Normal updates still write. Anchors, formatters and custom text callbacks
+keep their existing schedules. The generic trigger engine now constructs
+trigger error context on failure and avoids preparing handlers for absent
+activation functions. Malformed custom state and ignored party units
+close the profile sample before returning.
+
 ## Reproduction
 
 Run python -B Development/mortoize_release.py ci. The source and installer

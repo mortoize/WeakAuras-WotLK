@@ -2869,6 +2869,9 @@ Private.event_prototypes = {
 
       -- The api for spell power costs is not meant to be for other units
       if trigger.use_showCost and unit == "player" then
+        if not trigger.use_powertype and not Private.multiUnitUnits[unit] then
+          AddUnitEventForEvents(result, unit, "UNIT_DISPLAYPOWER")
+        end
         AddUnitEventForEvents(result, unit, "UNIT_SPELLCAST_START")
         AddUnitEventForEvents(result, unit, "UNIT_SPELLCAST_STOP")
         AddUnitEventForEvents(result, unit, "UNIT_SPELLCAST_FAILED")
@@ -2966,13 +2969,10 @@ Private.event_prototypes = {
       local canEnableShowCost = (not trigger.use_powertype) and trigger.unit == "player";
       if (canEnableShowCost and trigger.use_showCost) then
         table.insert(ret, [[
-          if (event == "UNIT_DISPLAYPOWER") then
-            local cost = WeakAuras.GetSpellCost(powerTypeToCheck)
-            if state.cost ~= cost then
-              state.cost = cost
-              state.changed = true
-            end
-          elseif ( (event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_SUCCEEDED") and unit == "player") or event == "WA_UNIT_QUEUED_SPELL_CHANGED" then
+          if event ~= "FRAME_UPDATE" and (event == "UNIT_DISPLAYPOWER"
+            or event == "WA_UNIT_QUEUED_SPELL_CHANGED"
+            or (unit == "player" and (event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_STOP"
+              or event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_SUCCEEDED"))) then
             local cost = WeakAuras.GetSpellCost(powerTypeToCheck)
             if state.cost ~= cost then
               state.cost = cost
@@ -8583,13 +8583,15 @@ Private.event_prototypes = {
       local ret = [=[
           local unit = %q;
           local min, max = WeakAuras.GetRange(unit, true);
-          local nativeDistanceData;
-          if type(WeakAuras.GetWrathDisplayDistance) == "function" then
-            nativeDistanceData = WeakAuras.GetWrathDisplayDistance(unit);
+          local nativeDistance, nativeDistanceKind, nativeDistanceSampleTime;
+          if type(WeakAuras.GetWrathDisplayDistanceFields) == "function" then
+            nativeDistance, nativeDistanceKind, nativeDistanceSampleTime = WeakAuras.GetWrathDisplayDistanceFields(unit);
+          elseif type(WeakAuras.GetWrathDisplayDistance) == "function" then
+            local sample = WeakAuras.GetWrathDisplayDistance(unit);
+            if sample then
+              nativeDistance, nativeDistanceKind, nativeDistanceSampleTime = sample.distance3D, sample.kind, sample.sampleTime;
+            end
           end
-          local nativeDistance = nativeDistanceData and nativeDistanceData.distance3D;
-          local nativeDistanceKind = nativeDistanceData and nativeDistanceData.kind;
-          local nativeDistanceSampleTime = nativeDistanceData and nativeDistanceData.sampleTime;
           min = min or 0;
           max = max or 999;
           local triggerResult = true;

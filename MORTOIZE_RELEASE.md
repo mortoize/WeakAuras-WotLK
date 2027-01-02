@@ -1,3 +1,14 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC5
+
+Complete legacy combat-log callbacks now pass directly to interested triggers.
+Stable player rows can reuse player facts during a single projection. Built-in
+Power and Range Check keep their frame updates. Power validates the existing
+cost overlay and refreshes on display-power changes. Range Check reads scalar
+distance fields from the existing cache and preserves the legacy hitbox test.
+SubText avoids repeated identical tick writes while keeping formatting and
+anchoring active. No display import is required for these engine changes.
+Native frame times and raid results need separate in-game measurement.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize-RC4
 
 Explicit Lua Lab profile sessions distinguish custom and built-in trigger work,

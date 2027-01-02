@@ -271,12 +271,21 @@ local function modify(parent, region, parentData, data, first)
   function region:ConfigureTextUpdate()
     local UpdateText
     if region.text_text and Private.ContainsAnyPlaceHolders(region.text_text) then
-      UpdateText = function()
+      local lastValue
+      UpdateText = function(frameTick)
         local textStr = region.text_text or ""
         textStr = Private.ReplacePlaceHolders(textStr, parent, nil, false, self.subTextFormatters)
 
         if text:GetFont() then
-          text:SetText(WeakAuras.ReplaceRaidMarkerSymbols(textStr))
+          local value = WeakAuras.ReplaceRaidMarkerSymbols(textStr)
+          -- Compare the live font string only on ticks. Initial layout,
+          -- font/justification changes and regular Update still force a write.
+          local reuse = frameTick == true and value == lastValue and type(value) == "string"
+            and text.GetText and text:GetText() == value
+          if not reuse then text:SetText(value) end
+          lastValue = value
+          local m = frameTick == true and Private.LabProfileMeter and Private.LabProfileMeter()
+          if m then Private.LabCount(m, reuse and "text_reuse" or "text_write") end
         end
         region:Anchor()
       end
@@ -300,7 +309,7 @@ local function modify(parent, region, parentData, data, first)
     if Private.ContainsPlaceHolders(region.text_text, "p")
        or Private.AnyEveryFrameFormatters(region.text_text, region.everyFrameFormatters)
     then
-      FrameTick = UpdateText
+      FrameTick = UpdateText and function() UpdateText(true) end
     end
 
     if parent.customTextFunc and parentData.customTextUpdate == "update" then
@@ -313,7 +322,7 @@ local function modify(parent, region, parentData, data, first)
             parent.values.lastCustomTextUpdate = GetTime()
             parent.values.customTextUpdated = true
           end
-          UpdateText()
+          UpdateText(true)
         end
       end
     end

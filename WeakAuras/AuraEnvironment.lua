@@ -24,6 +24,18 @@ end
 function WeakAuras.GetWrathDisplayDistance(unit)
   return Private.GetWrathDisplayDistance(unit)
 end
+
+-- Range Check needs only immutable scalars. Respect replaced/partial public
+-- readers without exposing or sharing the private display cache.
+local originalDisplayDistance = WeakAuras.GetWrathDisplayDistance
+function WeakAuras.GetWrathDisplayDistanceFields(unit)
+  local reader = WeakAuras.GetWrathDisplayDistance
+  if reader == originalDisplayDistance and type(Private.GetWrathDisplayDistanceFields) == "function" then
+    return Private.GetWrathDisplayDistanceFields(unit)
+  end
+  local value = type(reader) == "function" and reader(unit)
+  if value then return value.distance3D, value.kind, value.sampleTime end
+end
 -- Session switches are blocked from custom aura sandboxes below. Read-only
 -- owned projections remain callable by auras, with no shared cache exposure.
 function WeakAuras.SetWrathAuraSnapshotPilot(enabled)

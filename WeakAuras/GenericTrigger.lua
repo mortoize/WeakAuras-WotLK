@@ -473,6 +473,19 @@ function Private.EndEvent(allStates, cloneId)
 end
 
 local function RunOverlayFuncs(event, state, id, errorHandler)
+  -- Only the built-in Power overlay is a pure projection of state.cost.
+  -- Revalidate the actual output, including false for an absent cost.
+  if event.powerCostOverlay and event.overlayFuncs[1] == event.powerCostOverlay
+    and not event.overlayFuncs[2] then
+    local previous = state.additionalProgress and state.additionalProgress[1]
+    if previous and previous.direction == "back"
+      and previous.width == (type(state.cost) == "number" and state.cost)
+      and previous.min == nil and previous.max == nil and previous.offset == nil then
+      local m = Private.LabProfileMeter()
+      if m then Private.LabCount(m, "cost_reuse") end
+      return
+    end
+  end
   state.additionalProgress = state.additionalProgress or {};
   local changed = false;
   for i, overlayFunc in ipairs(event.overlayFuncs) do
@@ -635,10 +648,18 @@ function Private.ActivateEvent(id, triggernum, data, state, errorHandler)
     end
   end
 
-  callFunctionForActivateEvent(data.nameFunc, data.trigger, state, "name", errorHandler or Private.GetErrorHandlerId(id, L["Name Function"]))
-  callFunctionForActivateEvent(data.iconFunc, data.trigger, state, "icon", errorHandler or Private.GetErrorHandlerId(id, L["Icon Function"]))
-  callFunctionForActivateEvent(data.textureFunc, data.trigger, state, "texture", errorHandler or Private.GetErrorHandlerId(id, L["Texture Function"]))
-  callFunctionForActivateEvent(data.stacksFunc, data.trigger, state, "stacks", errorHandler or Private.GetErrorHandlerId(id, L["Stacks Function"]))
+  if data.nameFunc then
+    callFunctionForActivateEvent(data.nameFunc, data.trigger, state, "name", errorHandler or Private.GetErrorHandlerId(id, L["Name Function"]))
+  end
+  if data.iconFunc then
+    callFunctionForActivateEvent(data.iconFunc, data.trigger, state, "icon", errorHandler or Private.GetErrorHandlerId(id, L["Icon Function"]))
+  end
+  if data.textureFunc then
+    callFunctionForActivateEvent(data.textureFunc, data.trigger, state, "texture", errorHandler or Private.GetErrorHandlerId(id, L["Texture Function"]))
+  end
+  if data.stacksFunc then
+    callFunctionForActivateEvent(data.stacksFunc, data.trigger, state, "stacks", errorHandler or Private.GetErrorHandlerId(id, L["Stacks Function"]))
+  end
 
   if (data.overlayFuncs) then
     RunOverlayFuncs(data, state, id, errorHandler);
@@ -676,6 +697,12 @@ function Private.LabAuraFinish(m, token)
   if token ~= nil then pcall(rawget(m, "AuraFinish"), m, token) end
 end
 
+-- Format the error context only on a failed protected call. Nested
+-- callbacks may have changed the current error owner in the meantime.
+local function reportTriggerError(id, number, ignore, key, message)
+  if not ignore then Private.GetErrorHandlerId(id, L[key]:format(number))(message) end
+end
+
 local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2, ...)
   local optionsEvent = event == "OPTIONS";
   local meter = not optionsEvent and Private.LabProfileMeter()
@@ -685,9 +712,12 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
     local kind = custom and "custom" or "trigger"
     if event == "FRAME_UPDATE" then kind = custom and "custom_frame" or "trigger_frame"
     elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then kind = custom and "custom_cleu" or "trigger_cleu" end
+    if not custom and event == "FRAME_UPDATE" and type(data.trigger) == "table" then
+      if data.trigger.event == "Power" then Private.LabCount(meter, "power_frame")
+      elseif data.trigger.event == "Range Check" then Private.LabCount(meter, "range_frame") end
+    end
     sample = Private.LabAuraStart(meter, id, kind, triggernum)
   end
-  local errorHandler = (optionsEvent and data.ignoreOptionsEventErrors) and ignoreErrorHandler or Private.GetErrorHandlerId(id, L["Trigger %s"]:format(triggernum))
   local updateTriggerState = false;
 
   local unitForUnitTrigger
@@ -705,13 +735,14 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
       if (ok and (returnValue or (returnValue ~= false and allStates:IsChanged()))) then
         updateTriggerState = true;
       elseif not ok then
-        errorHandler(returnValue)
+        reportTriggerError(id, triggernum, optionsEvent and data.ignoreOptionsEventErrors, "Trigger %s", returnValue)
       end
       allStates:SetChanged()
       for key, state in pairs(allStates) do
         if (type(state) ~= "table") then
-          errorHandler(string.format(L["All States table contains a non table at key: '%s'."], key))
+          reportTriggerError(id, triggernum, optionsEvent and data.ignoreOptionsEventErrors, "Trigger %s", string.format(L["All States table contains a non table at key: '%s'."], key))
           wipe(allStates)
+          if meter then Private.LabAuraFinish(meter, sample) end
           return
         end
       end
@@ -733,7 +764,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
         ok, returnValue = pcall(data.triggerFunc, allStates, event, arg1, arg2, ...);
       end
       if not ok then
-        errorHandler(returnValue)
+        reportTriggerError(id, triggernum, optionsEvent and data.ignoreOptionsEventErrors, "Trigger %s", returnValue)
       end
       if( (ok and returnValue) or optionsEvent) then
         for id, state in pairs(allStates) do
@@ -753,6 +784,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
       if arg1 then
         if Private.multiUnitUnits[data.trigger.unit] then
           if data.trigger.unit == "group" and IsInRaid() and Private.multiUnitUnits.party[arg1] then
+            if meter then Private.LabAuraFinish(meter, sample) end
             return
           end
 
@@ -770,7 +802,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
           ok, returnValue = pcall(data.triggerFunc, state, event, unitForUnitTrigger, arg1, arg2, ...);
         end
         if not ok then
-          errorHandler(returnValue)
+          reportTriggerError(id, triggernum, optionsEvent and data.ignoreOptionsEventErrors, "Trigger %s", returnValue)
         end
         if (ok and returnValue) or optionsEvent then
           if not allStates[cloneIdForUnitTrigger] then
@@ -795,7 +827,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
         ok, returnValue = pcall(data.triggerFunc, state, event, arg1, arg2, ...);
       end
       if not ok then
-        errorHandler(returnValue)
+        reportTriggerError(id, triggernum, optionsEvent and data.ignoreOptionsEventErrors, "Trigger %s", returnValue)
       end
       if (ok and returnValue) or optionsEvent then
         if not allStates[""] then
@@ -820,7 +852,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
         ok, returnValue = pcall(data.triggerFunc, event, arg1, arg2, ...);
       end
       if not ok then
-        errorHandler(returnValue)
+        reportTriggerError(id, triggernum, optionsEvent and data.ignoreOptionsEventErrors, "Trigger %s", returnValue)
       end
       if (ok and returnValue) or optionsEvent then
         local state = allStates[""] or {}
@@ -840,7 +872,6 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
       end
     end
     if (untriggerCheck and not optionsEvent) then
-      errorHandler = (optionsEvent and data.ignoreOptionsEventErrors) and ignoreErrorHandler or Private.GetErrorHandlerId(id, L["Untrigger %s"]:format(triggernum))
       if (data.statesParameter == "all") then
         if data.untriggerFunc then
           local ok, returnValue = pcall(data.untriggerFunc, allStates, event, arg1, arg2, ...);
@@ -853,7 +884,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
               end
             end
           elseif not ok then
-            errorHandler(returnValue)
+            reportTriggerError(id, triggernum, false, "Untrigger %s", returnValue)
           end
         end
       elseif data.statesParameter == "unit" then
@@ -863,7 +894,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
             if state then
               local ok, returnValue = pcall(data.untriggerFunc, state, event, unitForUnitTrigger, arg1, arg2, ...);
               if not ok then
-                errorHandler(returnValue)
+                reportTriggerError(id, triggernum, false, "Untrigger %s", returnValue)
               elseif ok and returnValue then
                 if (Private.EndEvent(allStates, cloneIdForUnitTrigger)) then
                   updateTriggerState = true;
@@ -877,7 +908,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
         if data.untriggerFunc then
           local ok, returnValue = pcall(data.untriggerFunc, state, event, arg1, arg2, ...);
           if not ok then
-            errorHandler(returnValue)
+            reportTriggerError(id, triggernum, false, "Untrigger %s", returnValue)
           elseif (ok and returnValue) then
             if (Private.EndEvent(allStates, "")) then
               updateTriggerState = true;
@@ -888,7 +919,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
         if data.untriggerFunc then
           local ok, returnValue = pcall(data.untriggerFunc, event, arg1, arg2, ...);
           if not ok then
-            errorHandler(returnValue)
+            reportTriggerError(id, triggernum, false, "Untrigger %s", returnValue)
           elseif (ok and returnValue) then
             allStates[""] = allStates[""] or {};
             if(Private.EndEvent(allStates, "")) then
@@ -2039,6 +2070,8 @@ function GenericTrigger.Add(data, region)
           subevents = trigger_subevents,
           durationFunc = durationFunc,
           overlayFuncs = overlayFuncs,
+          powerCostOverlay = prototype and prototype == event_prototypes.Power
+            and overlayFuncs and overlayFuncs[1] or nil,
           nameFunc = nameFunc,
           iconFunc = iconFunc,
           textureFunc = textureFunc,
