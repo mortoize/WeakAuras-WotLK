@@ -189,3 +189,13 @@ def vm(engine, generic=True):
         real += section(source, "  unitEventProviders.UNIT_HEAL_ABSORB_AMOUNT_CHANGED = function()", "\nend\n\n-- Incoming Resurrection")
         lua.execute(PREFIX + real + SUFFIX)
     return lua
+
+
+def adapter_vm(engine):
+    """Explicit historical baseline for the native adapter contract suites."""
+    lua = vm(engine)
+    lua.execute("""
+    MortoizeLabMeter={version=1, mode='baseline', Count=function()end,
+                     Start=function()end, Finish=function()end}
+    """)
+    return lua

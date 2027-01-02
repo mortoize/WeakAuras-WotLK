@@ -13,7 +13,7 @@ class Cases:
     engine = None
 
     def setUp(self):
-        self.lua = fixture.vm(self.engine)
+        self.lua = fixture.adapter_vm(self.engine)
 
     def check(self, code):
         self.lua.execute(code)
@@ -81,7 +81,7 @@ class Cases:
             return source
 
         with patch.object(Path, 'read_text', mutate):
-            mutated = fixture.vm(self.engine)
+            mutated = fixture.adapter_vm(self.engine)
         with self.assertRaisesRegex(Exception, 'queue arity mutation escaped'):
             mutated.execute("""Test.Add('a','SPELL_DAMAGE');local a=Test.Legacy('SPELL_DAMAGE',133,'Spell',4,125,nil,false,nil)
               WeakAuras.ScanEvents('COMBAT_LOG_EVENT_UNFILTERED',unpack(a,1,a.n));Test.PumpQueue()

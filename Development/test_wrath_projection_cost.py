@@ -140,10 +140,10 @@ class Cases:
           m.mode=mode;m.profile=mode~='baseline';dispatch()
         end
         m.profile=true;capped=true;dispatch()
-        assert(Test.calls==4 and pairsRun==0)
+        assert(Test.calls==2 and pairsRun==0)
         capped=false;dispatch();dispatch()
-        assert(Test.calls==8 and pairsRun==2 and counts.direct_ok==2)
-        assert(counts.cleu_normalize==6 and bad==0)
+        assert(Test.calls==4 and pairsRun==2 and counts.direct_ok==2)
+        assert(counts.cleu_normalize==2 and counts.cleu_direct_hit==4 and bad==0)
         """)
 
     def test_legacy_partial_throwing_and_stale(self):

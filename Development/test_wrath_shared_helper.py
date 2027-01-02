@@ -16,7 +16,7 @@ class Cases:
     engine = None
 
     def setUp(self):
-        self.vm = fixture.vm(self.engine)
+        self.vm = fixture.adapter_vm(self.engine)
 
     def check(self, code):
         self.vm.execute(code)
@@ -46,6 +46,9 @@ class Cases:
         lib.GetCombatLogEventInfo=function(self,...)calls=calls+1;return method(self,...)end
         CombatLogGetCurrentEventInfo=function()return 1,'UNIT_DIED',false,'P','Source',0,0,'T','Target',0,0 end
         local result={Private.GetCombatLogEventInfo(1,'UNIT_DIED','P','Source',0,'T','Target',0)}
+        assert(calls==0 and result[2]=='UNIT_DIED')
+        MortoizeLabMeter={version=1,mode='baseline',Count=function()end,Start=function()end,Finish=function()end}
+        result={Private.GetCombatLogEventInfo(1,'UNIT_DIED','P','Source',0,'T','Target',0)}
         assert(calls==1 and result[2]=='UNIT_DIED')
         assert(WeakAuras.GetCombatLogEventInfo==nil and Private.AuraEnvOverrides.GetCombatLogEventInfo==nil)
         """)

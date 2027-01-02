@@ -300,7 +300,7 @@ class IngressCases:
     engine = None
 
     def setUp(self):
-        self.vm = cleu.vm(self.engine)
+        self.vm = cleu.adapter_vm(self.engine)
 
     def test_uninterested_subtypes_avoid_native_capture_at_200_2000_10000_events(self):
         self.vm.execute("""

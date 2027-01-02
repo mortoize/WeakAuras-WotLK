@@ -76,8 +76,8 @@ local function combatLogLibrary()
   end
 end
 
--- Diagnostic only. The live adapter always reads first. Compare a replay
--- (including unpack) to a second, protected direct read in the same callback.
+-- Diagnostic only. Compare a replay (including unpack) to a protected
+-- direct read in the same callback. The result cannot drive dispatch.
 -- Event arguments stay local to WA and never enter meter records.
 local function directTuple(ok, timestamp, kind, hidden, src, srcName, srcFlags, srcRaid,
     dst, dstName, dstFlags, dstRaid, ...)
@@ -114,12 +114,29 @@ local function profileDirect(m, ...)
   Private.LabCount(m, "direct_ok")
 end
 
+-- An eight-field 3.3.5 header is distinguishable from a modern header
+-- (boolean hideCaster). Preserve the whole callback including nil payloads.
+local function completeHeader(ts, event, src, srcName, srcFlags, dst, dstName, dstFlags)
+  return finite(ts) and nonempty(event)
+    and (src == nil or type(src) == "string") and (srcName == nil or type(srcName) == "string")
+    and flag(srcFlags) and srcFlags >= 0
+    and (dst == nil or type(dst) == "string") and (dstName == nil or type(dstName) == "string")
+    and flag(dstFlags) and dstFlags >= 0
+end
+
 function Private.GetCombatLogEventInfo(...)
   local count = select("#", ...)
   if count < 8 then return end
   local m = Private.GetLabMeter()
   local profile = m and m.mode == "baseline" and rawget(m, "profile") == true
     and type(rawget(m, "CanMatch")) == "function" and type(rawget(m, "Matched")) == "function"
+  -- The old adapter only accepted identical tuples. For a qualified callback
+  -- avoid reading a second, mutable latest-event registry and comparing copies.
+  if (not m or profile or m.mode == "candidate") and completeHeader(...) then
+    if m then Private.LabCount(m, "cleu_direct_hit") end
+    if profile then profileDirect(m, ...) end
+    return ...
+  end
   local library = combatLogLibrary()
   if library and type(rawget(library, "GetCombatLogEventInfo")) == "function" then
     local capability = rawget(library, "GetCapability")
@@ -492,7 +509,7 @@ local function copyDistance(value)
     sampleTime = value.sampleTime, kind = value.kind }
 end
 
-local function readDisplayDistance(unit)
+local function readDisplayDistance(unit, fields)
   if type(unit) ~= "string" or unit == "" then return nil, "INVALID_UNIT" end
   updateDistanceReaders()
   if type(displayPosition) ~= "function" or type(displayTime) ~= "function" or type(displayReader) ~= "function" then
@@ -519,7 +536,7 @@ local function readDisplayDistance(unit)
     cached.used = displaySerial
     local meter = Private.GetLabMeter()
     if meter then Private.LabCount(meter, "distance_hit") end
-    return copyDistance(cached.value), "OK"
+    return fields and cached.value or copyDistance(cached.value), "OK"
   end
   removeDisplayDistance(unit)
   local value
@@ -551,7 +568,7 @@ local function readDisplayDistance(unit)
   displayDistances[unit] = { player = before.player, other = before.other,
     value = copyDistance(value), used = displaySerial }
   displayCount = displayCount + 1
-  return copyDistance(value), "OK"
+  return fields and displayDistances[unit].value or copyDistance(value), "OK"
 end
 
 -- Display-only, demand-driven cache: at most 64 unit tokens and less than 0.1s
@@ -564,6 +581,17 @@ function Private.GetWrathDisplayDistance(unit)
   local ok, value, reason = pcall(readDisplayDistance, unit)
   if not ok then clearDisplayDistances(); return nil, "API_ERROR" end
   return value, reason
+end
+
+-- Internal scalar display consumers need no mutable result table. Keep the
+-- same cache and validation boundary, including the protected reader call.
+function Private.GetWrathDisplayDistanceFields(unit)
+  local meter = Private.GetLabMeter()
+  if meter then Private.LabCount(meter, "display_distance") end
+  local ok, value = pcall(readDisplayDistance, unit, true)
+  if not ok then clearDisplayDistances(); return nil end
+  if value then return value.distance3D, value.kind, value.sampleTime end
+  return nil
 end
 
 local directions = { "FRONT", "FRONT_LEFT", "LEFT", "BACK_LEFT", "BACK", "BACK_RIGHT", "RIGHT", "FRONT_RIGHT" }

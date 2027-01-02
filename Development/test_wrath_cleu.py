@@ -44,7 +44,7 @@ class Cases:
     engine = None
 
     def setUp(self):
-        self.lua = fixture.vm(self.engine)
+        self.lua = fixture.adapter_vm(self.engine)
 
     def check(self, code):
         self.lua.execute(code)

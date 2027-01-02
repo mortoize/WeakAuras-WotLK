@@ -2502,16 +2502,22 @@ do
     return shadow
   end
 
-  local function compareRow(m, data, a, id, binding, filter, time, name, player, revision, exact, fast)
-    if not data or data.tooltipUpdated or (a.sourceUnit and a.sourceUnit ~= "player") then return true end
+  local function singleOwner(data, id)
     local owner, refs = next(data.auras)
     local num
     if owner then
       num = next(refs)
-      if not num or next(data.auras, owner) or next(refs, num) or refs[num] ~= true then return true end
+      if not num or next(data.auras, owner) or next(refs, num) or refs[num] ~= true then return false end
       local index = GetSubTable(matchDataByTrigger, owner, num, "player")
-      if not index or index[id] ~= data or next(index) ~= id or next(index, id) then return true end
+      if not index or index[id] ~= data or next(index) ~= id or next(index, id) then return false end
     end
+    return true, owner, num
+  end
+
+  local function compareRow(m, data, a, id, binding, filter, time, name, player, revision, exact, fast)
+    if not data or data.tooltipUpdated or (a.sourceUnit and a.sourceUnit ~= "player") then return true end
+    local eligible, owner, num = singleOwner(data, id)
+    if not eligible then return true end
     local key = fast and "row_fast" or "row"
     local canMatch = rawget(m, "CanMatch")
     if fast and type(canMatch) ~= "function" then return nil end
@@ -2598,6 +2604,14 @@ do
     if current then
       for id in pairs(current) do if not entry.filters[filter][id] then self:Remove(unit, filter, id) end end
     end
+    -- Only reuse facts for an already bound player on subsequent projections.
+    -- The initial scan, watches changing, recovery, and changed rows still take
+    -- the original path. Never retain player facts across a trigger callback.
+    local live = (not m or fast) and unit == "player" and current and binding.revisions[filter]
+      and not entry.labBlocked and not entry.retryAt and not binding.watchChanged
+      and binding.guid == entry.guid and self.bindings[unit] == binding
+      and (not m or entry.rowBlocked ~= session(m))
+    local liveName, livePlayer, liveRows = name, player, 0
     local rows, skipped, watched, cached = 0, 0, 0, 0
     local matched = name and (fast or (m.mode == "verify" and rawget(m, "matched") == true))
       and type(rawget(m, "Matched")) == "function" and entry.rowBlocked ~= session(m)
@@ -2607,6 +2621,7 @@ do
         if matched then
           matched = compareRow(m, current[id], a, id, binding, filter, time, name, player, revision, exact, fast)
           if matched == false then
+            live = false
             Private.LabCount(m, fast and "fast_diff" or "row_diff")
             entry.rowBlocked = session(m)
           end
@@ -2621,7 +2636,20 @@ do
         if referenced then watched = watched + 1 else skipped = skipped + 1 end
       else
         local updated
-        if cache and m.mode == "candidate" then
+        local row = live and current[id]
+        local reuse
+        if row and row.unit == unit and row.filter == filter and row.isBossDebuff == false
+          and (not a.sourceUnit or a.sourceUnit == "player") and entry.revision == revision
+          and not binding.watchChanged and self.bindings[unit] == binding then
+          if not liveName then liveName, livePlayer = GetUnitName(unit, false), IsCasterPlayer(unit) end
+          reuse = liveName and unaffected(row, a, id, binding, time, liveName, livePlayer) and singleOwner(row, id)
+        end
+        if reuse then
+          updated = UpdateMatchData(time, matchDataChanged, unit, id, filter, a.name, a.icon, a.applications,
+            FixDebuffClass(a.dispelName), a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
+            false, a.sourceUnit and livePlayer or false, a.spellId, liveName, nil, binding.guid)
+          if m then liveRows = liveRows + 1 end
+        elseif cache and m.mode == "candidate" then
           updated = cachedUpdate(time, matchDataChanged, unit, id, filter, a, name, player)
           cached = cached + 1
         else
@@ -2638,10 +2666,14 @@ do
             self.dirty[entry] = true
           end
         end
-        if updated and check then check(a, id) end
+        if updated and check then
+          check(a, id)
+          liveName, livePlayer = nil, nil
+        end
       end
     end
     if m then
+      if liveRows > 0 then Private.LabCount(m, "fast_live", liveRows) end
       if rows > 0 then Private.LabCount(m, "project_rows", rows) end
       if skipped > 0 then Private.LabCount(m, "skip_rows", skipped) end
       if watched > 0 then Private.LabCount(m, "skip_watched", watched) end

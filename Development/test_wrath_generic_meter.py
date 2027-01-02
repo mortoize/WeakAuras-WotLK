@@ -32,7 +32,7 @@ class Cases:
           Test.Ingress(a)
           Test.Ingress(a,true)
         end
-        assert(Test.calls==3 and Test.State('a').count==3)
+        assert(Test.calls==2 and counts.cleu_direct_hit==1 and Test.State('a').count==3)
         assert(counts.cleu==9 and counts.cleu_short==3 and counts.cleu_skip==3)
         assert(counts.cleu_interested==6 and starts.cleu_adapter==6)
         assert(starts.cleu_filter==9 and ends.cleu==9 and bad==0)
