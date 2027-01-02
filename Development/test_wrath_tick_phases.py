@@ -148,6 +148,38 @@ class Cases:
         assert(run() and s[''].additionalProgress[1].width==11)
         """)
 
+    def test_quiet_cost_phase_preserves_uid_and_error_owner(self):
+        self.lua.execute("""
+        MortoizeLabMeter.loopMetrics=true
+        local fail=false
+        local function overlay(_,state)
+          if fail then error('overlay failed') end
+          return 'back',state.cost
+        end
+        local p={statesParameter='unit',trigger={event='Power',unit='player'},
+              frameProjection='power_quiet', powerCostOverlay=overlay,overlayFuncs={overlay},
+              triggerFunc=function(s)s.cost=12;return true end}
+        local s={}
+        local function run()return Test.run(s,p,'owned',1,'FRAME_UPDATE')end
+        local owner
+        Private.GetErrorHandlerId=function(id)
+          return function(message)
+            assert(message:find('overlay failed',1,true))
+            owner=id
+          end
+        end
+        assert(run())
+        s[''].changed=false
+        assert(not run() and counts.power_quiet==1)
+        assert(open[4][1]=='uid_owned' and open[4][2]=='cost' and closed[4]==4)
+        fail=true;s[''].additionalProgress[1].width=7
+        run()
+        assert(owner=='owned' and counts.power_quiet==2)
+        assert(open[6][1]=='uid_owned' and open[6][2]=='cost' and closed[6]==6)
+        fail=false
+        assert(run() and s[''].additionalProgress[1].width==12)
+        """)
+
     def test_scoped_power_range_and_overlay(self):
         self.lua.execute("""
         local range={statesParameter='one',trigger={event='Range Check'}}

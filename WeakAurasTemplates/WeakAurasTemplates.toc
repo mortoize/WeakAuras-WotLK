@@ -20,4 +20,4 @@ TriggerTemplatesDataWrath.lua
 
 AceGUI-Widgets\AceGUIContainer-WeakAurasTemplateGroup.lua
 
-## X-Mortoize-Release: 2027.01.02-Mortoize-RC7
+## X-Mortoize-Release: 2027.01.02-Mortoize-RC8

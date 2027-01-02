@@ -1,3 +1,9 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC8
+
+Keep the display ID on unchanged Power frames so sampled spell cost
+overlays are attributed to the correct aura and any overlay error is
+reported to its owner. No change to saved displays or trigger semantics.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize-RC7
 
 Range Check can reuse a validated distance from a fresh target direction
