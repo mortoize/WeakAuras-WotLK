@@ -269,12 +269,12 @@ local function identity(attackable)
   if attackable and type(UnitIsDeadOrGhost) == "function" and yes(UnitIsDeadOrGhost("target")) then
     return nil, "TARGET_DEAD"
   end
-  return { player = player, target = target }
+  return player, nil, target
 end
 
-local function sameIdentity(before, attackable)
-  local after = identity(attackable)
-  return after and before.player == after.player and before.target == after.target
+local function sameIdentity(player, target, attackable)
+  local current, _, other = identity(attackable)
+  return current == player and other == target
 end
 
 local swingTypes = { MainHand = 0, OffHand = 1, Ranged = 2 }
@@ -328,8 +328,8 @@ local function readRange(selector)
   end
   local selected, selectedName = swingType(selector)
   if selected == nil then return nil, selectedName end
-  local before, reason = identity(true)
-  if not before then
+  local playerGUID, reason, targetGUID = identity(true)
+  if not playerGUID then
     return nil, reason
   end
   local weaponID
@@ -339,7 +339,7 @@ local function readRange(selector)
   end
   local value = C_SwingTimer.IsTargetWithinSwingRange(selected)
   local sameWeapon = not weaponID or GetInventoryItemID("player", 18) == weaponID
-  if not sameIdentity(before, true) then
+  if not sameIdentity(playerGUID, targetGUID, true) then
     return nil, "TARGET_CHANGED"
   end
   if not sameWeapon then
@@ -407,7 +407,8 @@ local function stablePosition(before, after)
 end
 
 local function knownPresence(value)
-  return value == true or finite(value) and value > 0
+  -- Stock 3.3.5a returns 1 for visible/existing units.
+  return value == 1 or value == true or finite(value) and value > 0
 end
 
 local function distanceIdentity(unit)
@@ -580,7 +581,7 @@ local function readDisplayDistance(unit, fields, meter)
   if type(unit) ~= "string" or unit == "" then return nil, "INVALID_UNIT" end
   updateDistanceReaders()
   if type(displayPosition) ~= "function" or type(displayTime) ~= "function" or type(displayReader) ~= "function" then
-    clearDisplayDistances()
+    -- updateDistanceReaders already invalidates the cache on replacement.
     return nil, "UNSUPPORTED"
   end
   local frame = unit == "target" and activeFrame
@@ -733,8 +734,8 @@ local function readDirection(meter)
   local probes = meter and rawget(meter, "positionDetail") == true and meter
   local entry = displayDistances.target
   local share = displayReader == nativeDistance
-  local before, reason = identity(false)
-  if not before then
+  local playerGUID, reason, targetGUID = identity(false)
+  if not playerGUID then
     return nil, reason
   end
   local started = GetTime()
@@ -744,7 +745,7 @@ local function readDirection(meter)
   local reverse = share and entry and entry.playerPosition and not entry.fromDirection
     and (entry.value.sampleTime == started or (frame and finite(started)
       and started >= entry.value.sampleTime and started - entry.value.sampleTime < 0.1))
-    and entry.player == before.player and entry.other == before.target
+    and entry.player == playerGUID and entry.other == targetGUID
   local heading = GetPlayerFacing()
   local player = position("player", reverse and entry.playerPosition, probes, "pos_direction")
   local target = position("target", reverse and entry.targetPosition, probes, "pos_direction")
@@ -768,7 +769,7 @@ local function readDirection(meter)
   end
   if entry then entry.playerPosition, entry.targetPosition, entry.fromDirection = nil, nil, nil end
   local headingAfter, finished = GetPlayerFacing(), GetTime()
-  if not sameIdentity(before, false) then
+  if not sameIdentity(playerGUID, targetGUID, false) then
     return nil, "TARGET_CHANGED"
   end
   if not sameDistanceReaders() or facingReader ~= GetPlayerFacing
@@ -788,7 +789,8 @@ local function readDirection(meter)
     return nil, "TOO_CLOSE"
   end
   heading = wrap(heading)
-  local angle = wrap(atan2(-x * sin(heading) + y * cos(heading), x * cos(heading) + y * sin(heading))) * 180 / pi
+  local sine, cosine = sin(heading), cos(heading)
+  local angle = wrap(atan2(-x * sine + y * cosine, x * cosine + y * sine)) * 180 / pi
   local magnitude = abs(angle)
   local result = {
     angleDegrees = angle,
@@ -809,18 +811,18 @@ local function readDirection(meter)
     local detail = meter and rawget(meter, "rangeDetail") == true
     if reverse and detail then Private.LabCount(meter, "distance_reverse") end
     if reverse and frame and probes then Private.LabCount(probes, "pos_reverse") end
-    if frame and entry and (entry.player ~= before.player or entry.other ~= before.target) then
+    if frame and entry and (entry.player ~= playerGUID or entry.other ~= targetGUID) then
       removeDisplayDistance("target")
       entry = nil
     end
     if not entry and displayCount < 64 then
       displaySerial = displaySerial + 1
-      displayDistances.target = { player = before.player, other = before.target, used = displaySerial,
+      displayDistances.target = { player = playerGUID, other = targetGUID, used = displaySerial,
         value = { distance2D = result.distance2D, distance3D = result.distance3D,
           sampleTime = finished, kind = "unitCenter" } }
       displayCount, displayClock = displayCount + 1, finished
       if detail then Private.LabCount(meter, "distance_pending") end
-    elseif entry and entry.player == before.player and entry.other == before.target
+    elseif entry and entry.player == playerGUID and entry.other == targetGUID
       and (finished > entry.value.sampleTime or (finished == entry.value.sampleTime and not reverse)) then
       entry.value.distance2D, entry.value.distance3D = result.distance2D, result.distance3D
       entry.value.sampleTime = finished
@@ -828,7 +830,7 @@ local function readDirection(meter)
       if meter and rawget(meter, "loopMetrics") == true then Private.LabCount(meter, "distance_seed") end
     end
     local current = frame and displayDistances.target
-    if current and current.player == before.player and current.other == before.target
+    if current and current.player == playerGUID and current.other == targetGUID
         and current.value.sampleTime == finished then
       current.playerPosition, current.targetPosition, current.fromDirection = player, target, true
     end

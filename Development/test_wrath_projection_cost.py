@@ -54,6 +54,7 @@ class Cases:
               local function run(fn,base)
                 local a,b,c=nameCalls,playerCalls,guidReads
                 local value=fn()
+                base=base or value -- changed rows always execute the complete updater
                 assert(nameCalls-a==(base and 2 or 0))
                 assert(playerCalls-b==(base and 1 or 0))
                 assert(guidReads-c==(base and 1 or 0))
@@ -103,7 +104,7 @@ class Cases:
         def mutate(path, *args, **kwargs):
             s = original(path, *args, **kwargs)
             if path.name == 'BuffTrigger2.lua':
-                marker = 'name, right, binding.guid)'
+                marker = 'row.time, after = time, false'
                 self.assertEqual(s.count(marker), 1)
                 s = s.replace(marker, marker + '\n        right.row.stacks = 88')
             return s

@@ -2552,12 +2552,16 @@ do
       return before
     end
     local function candidate()
-      -- Profile only. Retain the full updater, including invalidation and
-      -- reverse links. Reuse player facts sampled once for this bound pass.
       if fast then
-        after = UpdateMatchData(time, right.changed, "player", id, filter, a.name, a.icon, a.applications,
-          FixDebuffClass(a.dispelName), a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
-          false, a.sourceUnit and player or false, a.spellId, name, right, binding.guid)
+        -- Ownership was verified before taking the two snapshots. Evaluate
+        -- the same field predicate and stamp as the live projection.
+        local row = right.row
+        if row.unit == "player" and row.filter == filter and row.isBossDebuff == false
+          and row.index == nil and W.mode.player and unaffected(row, a, id, binding, time, name, player) then
+          row.time, after = time, false
+        else
+          after = run(right)
+        end
         return after
       end
       local skip, _, cache = decision(right.row, a, id, binding, time, name, player, revision, exact, right.reverse)
@@ -2657,10 +2661,11 @@ do
           if not liveName then liveName, livePlayer = GetUnitName(unit, false), IsCasterPlayer(unit) end
           reuse = liveName and unaffected(row, a, id, binding, time, liveName, livePlayer) and singleOwner(row, id)
         end
-        if reuse then
-          updated = UpdateMatchData(time, matchDataChanged, unit, id, filter, a.name, a.icon, a.applications,
-            FixDebuffClass(a.dispelName), a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
-            false, a.sourceUnit and livePlayer or false, a.spellId, liveName, nil, binding.guid)
+        if reuse and self.mode[unit] and row.index == nil then
+          -- All fields, including identity and caster, already matched above.
+          -- Only the scan stamp advances. Same-tick changes, tooltip reads and
+          -- competing owners still run the full updater.
+          row.time = time
           if m then liveRows = liveRows + 1 end
         elseif cache and m.mode == "candidate" then
           updated = cachedUpdate(time, matchDataChanged, unit, id, filter, a, name, player)

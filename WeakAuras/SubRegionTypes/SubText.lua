@@ -381,7 +381,11 @@ local function modify(parent, region, parentData, data, first)
           -- Update resets it, even if the formatted integer did not change.
           -- For minute formatting, also guard in-place changes before Update.
           if second and value > 60 then second = -second end
-          if second and second == lastSecond and (second >= 0 or (state == lastState
+          if value == nil or value == math.huge or value == 0 then
+            -- Stock non-timepoint timers always clear on these values. Keep
+            -- reading progress, text and anchor on every tick for recovery.
+            textStr, lastSecond, lastState = "", nil, nil
+          elseif second and second == lastSecond and (second >= 0 or (state == lastState
             and lastExpiration == state.expirationTime and lastDuration == state.duration
             and lastRate == state.modRate and lastStacks == state.stacks and lastPaused == state.paused)) then
             textStr, reused = lastFormatted, true

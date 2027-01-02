@@ -351,3 +351,23 @@ controller24 enables the revision 24 route counters, including controller_v24
 and the existing controller_idle subset. Earlier meters do not receive
 unknown keys. Power and Range remain on the existing alternating experiment.
 The position safeguards apply in both groups.
+
+## RC14 cross-class observations
+
+The player Power fast path only memoizes the last three talent sums, with
+LibGroupTalents 57 still supplying every initial result. It checks the
+active tree strings, GUID, class and readers on reuse. Missing stock data,
+other units and changed providers continue through ordinary readers. No
+vendor file or global method changes. Resource values, role, target marks
+and range bounds remain live even when two events have the same timestamp.
+
+row_fast now times a stamp-only update for fully matched rows. Changed rows
+perform the full update on both sides. The isolated test keeps ownership
+validation and setup outside both calls. fast_live counts only rows whose
+stamp advanced after field, owner and identity checks. An old index,
+watch change, same-tick mutation or tooltip prevents the shortcut.
+
+For a queued event, payload values and exact vararg count share one table.
+Nested dispatch remains deferred. Cooldown timestamps are per spell, never
+reused across spells. Ready, paused, GCD and charge events remain separate.
+The CD and rune counters still measure physical reads, not clock savings.

@@ -1,6 +1,6 @@
 # WeakAuras-WotLK
 
-Current feature candidate: **2026.12.17-Mortoize-RC6**. Narrow native read adapters, consumer CLEU filters and explicit session pilots; native acceptance pending. See [candidate contracts](Development/WRATH_BACKLOG.md).
+Current candidate **2027.01.02-Mortoize-RC14** covers player Power, auras, cooldowns and frame processing. See [measurement contracts](Development/WRATH_METER.md).
 
 [Download stable installer](https://github.com/mortoize/WeakAuras-WotLK/releases/download/v2026.12.9/WeakAuras-WotLK-Mortoize-2026.12.9.zip) · [Maintenance release notes](MORTOIZE_RELEASE.md)
 

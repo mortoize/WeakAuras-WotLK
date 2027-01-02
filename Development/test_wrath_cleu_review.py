@@ -75,9 +75,8 @@ class Cases:
         def mutate(path, *args, **kwargs):
             source = original(path, *args, **kwargs)
             if path.name == 'GenericTrigger.lua':
-                self.assertIn('unpack(event.args, 1, event.n)', source)
-                source = source.replace('unpack(event.args, 1, event.n)', 'unpack(event.args)')
-                source = source.replace('args = {...}, n = select("#", ...)', 'args = {...}')
+                self.assertIn('unpack(event, 1, event.n)', source)
+                source = source.replace('unpack(event, 1, event.n)', 'unpack(event)')
             return source
 
         with patch.object(Path, 'read_text', mutate):

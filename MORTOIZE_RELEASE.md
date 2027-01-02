@@ -1,3 +1,15 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC14
+
+Player Power can reuse the three talent sums for an identical active build
+in LibGroupTalents 57. Live resources, role, class, talent strings and
+hitbox checks are still read. Range and direction validate both identities
+without temporary identity records. Stable player aura rows advance their
+scan time after validation. The event queue now uses one table per message.
+
+Spell cooldown projections share one clock sample per spell. Rune and item
+timers fetch the clock only for scheduling. Empty stock progress labels
+still check text and anchors. Live combat and frame cost remain to be tested.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize-RC13
 
 Direction and display distance now validate the same player and target

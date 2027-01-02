@@ -8,6 +8,65 @@ import wrath_cleu_fixture as fixture
 
 
 class Cases:
+
+    def test_live_tree_weights_for_every_class(self):
+        lua=self.world()
+        src=(fixture.ROOT/'WeakAuras/Libs/LibGroupTalents-1.0/LibGroupTalents-1.0.lua').read_text('utf-8-sig')
+        lua.execute("""
+        Private.ExecEnv={};Private.specIDByClassAndTree={}
+        WeakAuras.IsLibsOK=function()return true end
+        local lib={roster={},classTalentData={},RegisterCallback=function()end}
+        local key='LibGroupTalents-1.0'
+        LibStub={minors={[key]=57},libs={[key]=lib}}
+        WeakAuras.LGT=lib
+        function UnitClass()return 'test',World.class end
+        function UnitGUID(unit)return unit end
+        function lib:GetUnitRole()return World.role end
+        """+fixture.section(src,'local function GetGUIDTalentsRaw','-- PLAYER_LOGIN')
+           +fixture.section(src,'local function CountTree','do\n-- First segment')
+           +fixture.section(src,'function lib:GetUnitTalentSpec','-- CompareTalents')+"""
+        World.reads=0
+        local f=lib.GetUnitTalentSpec
+        function lib:GetUnitTalentSpec(unit)
+          World.reads=World.reads+1;return f(self,unit)
+        end
+        """)
+        lua.execute((fixture.ROOT/'WeakAuras/LibSpecializationWrapper.lua').read_text('utf-8-sig'),
+                    'WeakAuras',lua.globals().Private)
+        lua.execute("""
+        local spec,lib=Private.ExecEnv.PowerSpec,WeakAuras.LGT
+        local names={'DEATHKNIGHT','WARRIOR','PALADIN','ROGUE','HUNTER','SHAMAN','PRIEST','WARLOCK','MAGE','DRUID'}
+        for i,class in ipairs(names) do
+          World.class=class;World.role='caster'
+          Private.specIDByClassAndTree[class]={101,103,105}
+          local r={class=class,active=1,talents={{'000','335','111'},{'111','111','555'}}}
+          lib.roster.player=r
+          local n=World.reads
+          for j=1,100 do
+            local id,role,c=spec('player')
+            assert(id==103 and role=='caster' and c==class)
+          end
+          assert(World.reads==n+1)
+          World.role='tank';assert(spec('player')==104)
+          r.active=2;assert(spec('player')==105)
+          r.talents[2][1]='555';assert(spec('player')==101)
+          r.talents[2][1]='000';assert(spec('player')==105)
+          r.talents=nil;assert(spec('player')==nil)
+          r.talents={{'111','222','333'}};r.active=1
+          assert(spec('player')==105)
+          n=World.reads
+          lib.roster.target=r;spec('target');spec('target')
+          assert(World.reads==n+2)
+        end
+        local orig=lib.GetUnitTalentSpec
+        lib.GetUnitTalentSpec=function()return 1,3,2,1 end
+        assert(spec('player')==101)
+        lib.GetUnitTalentSpec=orig
+        local n=World.reads
+        LibStub.minors['LibGroupTalents-1.0']=58
+        assert(spec('player')==105 and spec('player')==105 and World.reads==n+2)
+        """)
+
     def setUp(self):
         with patch.object(fixture, 'SUFFIX', '\nTest.run=RunTriggerFunc\n' + fixture.SUFFIX):
             self.lua = fixture.vm(self.engine)

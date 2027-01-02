@@ -1006,7 +1006,7 @@ scannerFrame:SetScript("OnUpdate", function(self)
   local todo = self.queue
   self.queue = {}
   for _, event in ipairs(todo) do
-    event.func(unpack(event.args, 1, event.n))
+    event.func(unpack(event, 1, event.n))
   end
   -- there's a chance that a joker dispatched an event in in trigger code,
   -- so the queue might already be populated
@@ -1017,7 +1017,8 @@ scannerFrame:SetScript("OnUpdate", function(self)
 end)
 
 function scannerFrame:Queue(func, ...)
-  tinsert(self.queue, {func = func, args = {...}, n = select("#", ...)})
+  -- Preserve interior and trailing nils without a second payload table.
+  self.queue[#self.queue + 1] = {func = func, n = select("#", ...), ...}
   self:Show()
 end
 
@@ -2731,10 +2732,11 @@ do
     return 0, 0, nil, nil
   end
 
-  local function HandleSpell(self, id, startTime, duration, paused)
+  -- All four projections share the timestamp of this one spell read,
+  -- including paused cooldowns. Never share it with another spell.
+  local function HandleSpell(self, id, startTime, duration, paused, time)
     local changed = false
     local nowReady = false
-    local time = GetTime()
     if self.expirationTime[id] and self.expirationTime[id] <= time and self.expirationTime[id] ~= 0 then
       self.readyTime[id] = self.expirationTime[id]
       self.duration[id] = 0
@@ -2759,7 +2761,7 @@ do
         changed = true
       end
 
-      local remaining = startTime + duration - GetTime()
+      local remaining = startTime + duration - time
       if self.remainingTime[id] ~= remaining then
         self.remainingTime[id] = remaining
         changed = true
@@ -2811,7 +2813,7 @@ do
       self.readyTime[id] = nil
     end
 
-    RecheckHandles:Schedule(endTime, id)
+    if endTime > 0 then RecheckHandles:Schedule(endTime, id) end
     return changed, nowReady
   end
 
@@ -2822,7 +2824,7 @@ do
   ---@field readyTime table<number, number>
   ---@field modRate table<number, number>
   ---@field handles table<number, any>
-  ---@field HandleSpell fun(self: SpellCDHandler, id: number, startTime: number?, duration: number?, modRate: number?, paused: boolean?)
+  ---@field HandleSpell fun(self: SpellCDHandler, id: number, startTime: number?, duration: number?, paused: boolean?, time: number)
   ---@field FetchSpellCooldown fun(self: SpellCDHandler, id: number): number, number, boolean, number, number
   local function CreateSpellCDHandler()
     local cd = {
@@ -2897,13 +2899,14 @@ do
             = WeakAuras.GetSpellCooldownUnified(spellId, GetRuneDuration());
 
       spellDetail.count = spellCount
-      self.spellCds:HandleSpell(spellId, startTime, duration, paused)
+      local time = GetTime()
+      self.spellCds:HandleSpell(spellId, startTime, duration, paused, time)
       if not unifiedCooldownBecauseRune then
-        self.spellCdsRune:HandleSpell(spellId, startTime, duration, paused)
+        self.spellCdsRune:HandleSpell(spellId, startTime, duration, paused, time)
       end
-      self.spellCdsOnlyCooldown:HandleSpell(spellId, startTimeCooldown, durationCooldown, paused)
+      self.spellCdsOnlyCooldown:HandleSpell(spellId, startTimeCooldown, durationCooldown, paused, time)
       if not cooldownBecauseRune then
-        self.spellCdsOnlyCooldownRune:HandleSpell(spellId, startTimeCooldown, durationCooldown, paused)
+        self.spellCdsOnlyCooldownRune:HandleSpell(spellId, startTimeCooldown, durationCooldown, paused, time)
       end
     end,
 
@@ -2971,14 +2974,14 @@ do
       end
 
       local changed = false
-      changed = self.spellCds:HandleSpell(spellId, startTime, duration, paused) or changed
+      changed = self.spellCds:HandleSpell(spellId, startTime, duration, paused, time) or changed
       if not unifiedCooldownBecauseRune then
-        changed = self.spellCdsRune:HandleSpell(spellId, startTime, duration, paused) or changed
+        changed = self.spellCdsRune:HandleSpell(spellId, startTime, duration, paused, time) or changed
       end
-      local cdChanged, nowReady = self.spellCdsOnlyCooldown:HandleSpell(spellId, startTimeCooldown, durationCooldown, paused)
+      local cdChanged, nowReady = self.spellCdsOnlyCooldown:HandleSpell(spellId, startTimeCooldown, durationCooldown, paused, time)
       changed = cdChanged or changed
       if not cooldownBecauseRune then
-        changed = self.spellCdsOnlyCooldownRune:HandleSpell(spellId, startTimeCooldown, durationCooldown, paused) or changed
+        changed = self.spellCdsOnlyCooldownRune:HandleSpell(spellId, startTimeCooldown, durationCooldown, paused, time) or changed
       end
 
       if not WeakAuras.IsPaused() then
@@ -3321,7 +3324,6 @@ do
       startTime = startTime or 0;
       duration = duration or 0;
       runeDuration = duration > 0 and duration or runeDuration
-      local time = GetTime();
 
       if(not startTime or startTime == 0) then
         startTime = 0
@@ -3336,7 +3338,7 @@ do
           -- New cooldown
           runeCdDurs[id] = duration;
           runeCdExps[id] = endTime;
-          runeCdHandles[id] = timer:ScheduleTimer(RuneCooldownFinished, endTime - time, id);
+          runeCdHandles[id] = timer:ScheduleTimer(RuneCooldownFinished, endTime - GetTime(), id);
           Private.ScanEvents("RUNE_COOLDOWN_STARTED", id);
         elseif(runeCdExps[id] ~= endTime) then
           -- Cooldown is now different
@@ -3345,7 +3347,7 @@ do
           end
           runeCdDurs[id] = duration;
           runeCdExps[id] = endTime;
-          runeCdHandles[id] = timer:ScheduleTimer(RuneCooldownFinished, endTime - time, id);
+          runeCdHandles[id] = timer:ScheduleTimer(RuneCooldownFinished, endTime - GetTime(), id);
           Private.ScanEvents("RUNE_COOLDOWN_CHANGED", id);
         end
       elseif(duration > 0) then
@@ -3382,7 +3384,7 @@ do
       startTimeCooldown = 0;
     end
 
-    if (startTimeCooldown > GetTime() + 2^31 / 1000) then
+    if (startTimeCooldown > 2^31 / 1000 and startTimeCooldown > GetTime() + 2^31 / 1000) then
       -- WORKAROUND: WoW wraps around negative values with 2^32/1000
       -- So if we find a cooldown in the far future, then undo the wrapping
       startTimeCooldown = startTimeCooldown - 2^32 / 1000
@@ -3456,7 +3458,6 @@ do
     itemCdEnabled[id] = enabled;
     startTime = startTime or 0;
     duration = duration or 0;
-    local time = GetTime();
 
     -- We check against 1.5 and gcdDuration, as apparently the durations might not match exactly.
     -- But there shouldn't be any trinket with a actual cd of less than 1.5 anyway
@@ -3468,7 +3469,7 @@ do
         -- New cooldown
         itemCdDurs[id] = duration;
         itemCdExps[id] = endTime;
-        itemCdHandles[id] = timer:ScheduleTimer(ItemCooldownFinished, endTime - time, id);
+        itemCdHandles[id] = timer:ScheduleTimer(ItemCooldownFinished, endTime - GetTime(), id);
         if not WeakAuras.IsPaused() then
           Private.ScanEventsByID("ITEM_COOLDOWN_STARTED", id)
         end
@@ -3480,7 +3481,7 @@ do
         end
         itemCdDurs[id] = duration;
         itemCdExps[id] = endTime;
-        itemCdHandles[id] = timer:ScheduleTimer(ItemCooldownFinished, endTime - time, id);
+        itemCdHandles[id] = timer:ScheduleTimer(ItemCooldownFinished, endTime - GetTime(), id);
         if not WeakAuras.IsPaused() then
           Private.ScanEventsByID("ITEM_COOLDOWN_CHANGED", id)
         end
@@ -3528,7 +3529,6 @@ do
     itemSlotsEnable[id] = enable;
     startTime = startTime or 0;
     duration = duration or 0;
-    local time = GetTime();
 
     -- We check against 1.5 and gcdDuration, as apparently the durations might not match exactly.
     -- But there shouldn't be any trinket with a actual cd of less than 1.5 anyway
@@ -3540,7 +3540,7 @@ do
         -- New cooldown
         itemSlotsCdDurs[id] = duration;
         itemSlotsCdExps[id] = endTime;
-        itemSlotsCdHandles[id] = timer:ScheduleTimer(ItemSlotCooldownFinished, endTime - time, id);
+        itemSlotsCdHandles[id] = timer:ScheduleTimer(ItemSlotCooldownFinished, endTime - GetTime(), id);
         if not WeakAuras.IsPaused() then
           Private.ScanEventsByID("ITEM_SLOT_COOLDOWN_STARTED", id)
         end
@@ -3551,7 +3551,7 @@ do
         end
         itemSlotsCdDurs[id] = duration;
         itemSlotsCdExps[id] = endTime;
-        itemSlotsCdHandles[id] = timer:ScheduleTimer(ItemSlotCooldownFinished, endTime - time, id);
+        itemSlotsCdHandles[id] = timer:ScheduleTimer(ItemSlotCooldownFinished, endTime - GetTime(), id);
         if not WeakAuras.IsPaused() then
           Private.ScanEventsByID("ITEM_SLOT_COOLDOWN_CHANGED", id)
         end

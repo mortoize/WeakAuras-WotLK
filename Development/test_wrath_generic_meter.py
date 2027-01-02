@@ -7,6 +7,51 @@ from test_wrath_meter import METER
 
 
 class Cases:
+
+    def test_all_spell_views_share_one_clock_and_charge_transitions(self):
+        src=(ROOT/'WeakAuras/GenericTrigger.lua').read_text('utf-8-sig')
+        self.lua.execute("""
+        local times,scheduled,clock,signals=0,0,50,{}
+        local function GetTime()times=times+1;return clock end
+        local timer={ScheduleTimer=function(self,func,delay,arg,id)
+          scheduled=scheduled+1;assert(delay>0);return scheduled
+        end,CancelTimer=function()end}
+        local function GetRuneDuration()return -100 end
+        local function GetSpellInfo()return 'test',nil,'icon' end
+        WeakAuras.IsSpellKnownIncludingPet=function()return true end
+        WeakAuras.IsPaused=function()return false end
+        local count,paused,rune=3,false,false
+        local start,duration=0,0
+        WeakAuras.GetSpellCooldownUnified=function()
+          return start,duration,rune,start,duration,rune,count,paused
+        end
+        """+fixture.section(src,'  local RecheckHandles =','    WatchSpellCooldown = function(self,')+"""
+        }
+        local d=SpellDetails
+        d.SendEventsForSpell=function(self,id,event,...)signals[event]=Pack(...)end
+        d:AddSpellId(123)
+        for i=1,100 do d:CheckSpellCooldown(123,-100) end
+        assert(times==101 and scheduled==0 and not next(signals))
+        count=1;start=50;duration=5
+        d:CheckSpellCooldown(123,-100)
+        assert(signals.SPELL_CHARGES_CHANGED[2]==-2 and scheduled==1 and times==103)
+        for i=1,100 do d:CheckSpellCooldown(123,-100) end
+        assert(scheduled==1 and times==203)
+        clock=56;count=3;start=0;duration=0
+        d:CheckSpellCooldown(123,-100)
+        assert(signals.SPELL_COOLDOWN_READY[1]==123 and signals.SPELL_CHARGES_CHANGED[2]==2)
+        assert(d.data[123].chargeGainTime==56 and not d.data[123].chargeLostTime)
+        start=56;duration=8;paused=true
+        d:CheckSpellCooldown(123,-100)
+        for _,h in ipairs({d.spellCds,d.spellCdsRune,d.spellCdsOnlyCooldown,d.spellCdsOnlyCooldownRune})do
+          assert(h.remainingTime[123]==8 and h.duration[123]==8)
+        end
+        assert(times==205)
+        rune=true;clock=57
+        d:CheckSpellCooldown(123,-100)
+        assert(d.spellCds.remainingTime[123]==7 and d.spellCdsRune.remainingTime[123]==8)
+        """)
+
     def setUp(self):
         self.lua = fixture.vm(self.engine)
         self.lua.execute(METER)

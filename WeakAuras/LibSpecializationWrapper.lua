@@ -25,6 +25,40 @@ Private.LibSpecWrapper = {
 
 local resolvePower
 if LibSpec then
+  -- The bundled LGT 57 sums each byte of the three active tree strings on
+  -- every query. Memoize only those three sums for the player Power path.
+  -- No roster references are retained. The live role, class, current talent
+  -- group and all three strings are checked again even inside a single frame.
+  local library = "LibGroupTalents-1.0"
+  local stub = type(LibStub) == "table" and LibStub
+  local original = LibSpec.GetUnitTalentSpec
+  local byGuid = LibSpec.GetGUIDTalentSpec
+  local lastGUID, lastClass, first, second, third, n1, n2, n3
+  local function powerTrees(unit, class)
+    if unit == "player" and stub and stub == LibStub and type(stub.minors) == "table" and stub.minors[library] == 57
+      and type(stub.libs) == "table" and stub.libs[library] == LibSpec and WeakAuras.LGT == LibSpec
+      and LibSpec.GetUnitTalentSpec == original and byGuid and LibSpec.GetGUIDTalentSpec == byGuid
+      and type(LibSpec.roster) == "table" then
+      local guid = UnitGUID(unit)
+      local r = guid and LibSpec.roster[guid]
+      local trees = type(r) == "table" and r.class == class and type(r.talents) == "table" and r.talents[r.active]
+      if type(trees) == "table" and #trees == 3 then
+        local a, b, c = trees[1], trees[2], trees[3]
+        if guid == lastGUID and class == lastClass and a == first and b == second and c == third then
+          return nil, n1, n2, n3
+        end
+        if type(a) == "string" and type(b) == "string" and type(c) == "string" then
+          local _, x, y, z = LibSpec:GetUnitTalentSpec(unit)
+          if guid == UnitGUID(unit) and type(x) == "number" and type(y) == "number" and type(z) == "number" then
+            lastGUID, lastClass, first, second, third, n1, n2, n3 = guid, class, a, b, c, x, y, z
+          end
+          return nil, x, y, z
+        end
+      end
+    end
+    return LibSpec:GetUnitTalentSpec(unit)
+  end
+
   local function ResolveSpecForUnit(unit, role, knownClass)
     if not unit then return end
 
@@ -32,7 +66,12 @@ if LibSpec then
     local specIDsByTree = class and Private.specIDByClassAndTree[class]
     if not specIDsByTree then return end
 
-    local _, tree1, tree2, tree3 = LibSpec:GetUnitTalentSpec(unit)
+    local _, tree1, tree2, tree3
+    if knownClass then
+      _, tree1, tree2, tree3 = powerTrees(unit, class)
+    else
+      _, tree1, tree2, tree3 = LibSpec:GetUnitTalentSpec(unit)
+    end
     if not tree1 then return end
 
     local treeIndex = 1
