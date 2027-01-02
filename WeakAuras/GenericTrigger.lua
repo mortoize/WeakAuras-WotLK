@@ -1265,10 +1265,20 @@ function HandleEvent(frame, event, ...)
       if m then Private.LabCount(m, "cleu") end
       -- Complete supplied callbacks already identify the interested subtype. Do
       -- not capture/normalize a native payload which no loaded trigger uses.
+      local filterStart = m and Private.LabStart(m, "cleu_filter")
       local subevent = select(2, ...)
-      local interested = select("#", ...) < 8 or type(subevent) ~= "string"
+      local short = select("#", ...) < 8
+      local interested = short or type(subevent) ~= "string"
         or (loaded_events[event] and loaded_events[event][subevent])
-      if interested then
+      if m then
+        Private.LabFinish(m, "cleu_filter", filterStart)
+        if short then Private.LabCount(m, "cleu_short") end
+      end
+      if interested and m then
+        Private.LabCount(m, "cleu_interested")
+        local adapterStart = Private.LabStart(m, "cleu_adapter")
+        Private.ScanMeasuredCLEU(m, adapterStart, event, Private.GetCombatLogEventInfo(...))
+      elseif interested then
         Private.ScanEvents(event, Private.GetCombatLogEventInfo(...));
       elseif m then
         Private.LabCount(m, "cleu_skip")
@@ -1299,6 +1309,13 @@ function HandleEvent(frame, event, ...)
     4);  -- Data not available
   end
   Private.StopProfileSystem("generictrigger " .. event);
+end
+
+-- End the adapter sample before dispatch. Direct varargs keep nil holes and
+-- trailing nils without allocating an event table or capturing a per-hit closure.
+function Private.ScanMeasuredCLEU(m, started, event, ...)
+  Private.LabFinish(m, "cleu_adapter", started)
+  Private.ScanEvents(event, ...)
 end
 
 function HandleUnitEvent(frame, event, unit, ...)
@@ -2470,14 +2487,19 @@ do
 
   local function countRead(key)
     local m = Private.GetLabMeter and Private.GetLabMeter()
-    if m then Private.LabCount(m, key) end
+    if m then
+      Private.LabCount(m, key)
+      return m
+    end
   end
 
   local function GetRuneDuration()
     local runeDuration = -100;
     for id in pairs(runes) do
-      countRead("rune_read")
+      local m = countRead("rune_read")
+      local started = m and Private.LabStart(m, "rune")
       local _, duration = GetRuneCooldown(id);
+      if m then Private.LabFinish(m, "rune", started) end
       duration = duration or 0;
       runeDuration = duration > 0 and duration or runeDuration
     end
@@ -2486,10 +2508,16 @@ do
 
   local function CheckGCD()
     local event;
-    countRead("cd_read")
+    local m = countRead("cd_read")
+    if m then Private.LabCount(m, "gcd_read") end
+    local started = m and Private.LabStart(m, "cd")
     local startTime, duration = GetSpellCooldown(61304)
-    countRead("cd_read")
+    if m then Private.LabFinish(m, "cd", started) end
+    m = countRead("cd_read")
+    if m then Private.LabCount(m, "shoot_read") end
+    started = m and Private.LabStart(m, "cd")
     shootStart, shootDuration = GetSpellCooldown(5019)
+    if m then Private.LabFinish(m, "cd", started) end
     if(duration and duration > 0) then
       if not(gcdStart) then
         event = "GCD_START";
@@ -3135,8 +3163,10 @@ do
   function Private.CheckRuneCooldown()
     local runeDuration = -100;
     for id in pairs(runes) do
-      countRead("rune_read")
+      local m = countRead("rune_read")
+      local started = m and Private.LabStart(m, "rune")
       local startTime, duration = GetRuneCooldown(id);
+      if m then Private.LabFinish(m, "rune", started) end
       startTime = startTime or 0;
       duration = duration or 0;
       runeDuration = duration > 0 and duration or runeDuration
@@ -3186,8 +3216,10 @@ do
   ---@param id string
   ---@param runeDuration? number
   function WeakAuras.GetSpellCooldownUnified(id, runeDuration)
-    countRead("cd_read")
+    local m = countRead("cd_read")
+    local started = m and Private.LabStart(m, "cd")
     local startTimeCooldown, durationCooldown, enabled = GetSpellCooldown(id)
+    if m then Private.LabFinish(m, "cd", started) end
     enabled = enabled == 1 and true or false
 
     startTimeCooldown = startTimeCooldown or 0;
@@ -3230,8 +3262,10 @@ do
 
     local startTime, duration = startTimeCooldown, durationCooldown
 
-    countRead("charge_read")
+    m = countRead("charge_read")
+    started = m and Private.LabStart(m, "charge")
     local count = GetSpellCount(id)
+    if m then Private.LabFinish(m, "charge", started) end
 
     return startTime, duration, unifiedCooldownBecauseRune,
            startTimeCooldown, durationCooldown, cooldownBecauseRune,
@@ -3393,7 +3427,9 @@ do
   function Private.CheckCooldownReady()
     CheckGCD();
     local runeDuration = Private.CheckRuneCooldown();
-    SpellDetails:CheckSpellCooldowns(runeDuration, Private.GetLabMeter and Private.GetLabMeter());
+    local m = Private.GetLabMeter and Private.GetLabMeter()
+    if m then Private.LabCount(m, "cd_cycles") end
+    SpellDetails:CheckSpellCooldowns(runeDuration, m);
   end
 
   ---@private
@@ -3413,8 +3449,10 @@ do
 
     if not(runes[id]) then
       runes[id] = true;
-      countRead("rune_read")
+      local m = countRead("rune_read")
+      local started = m and Private.LabStart(m, "rune")
       local startTime, duration = GetRuneCooldown(id);
+      if m then Private.LabFinish(m, "rune", started) end
 
       if(not startTime or startTime == 0) then
         startTime = 0
