@@ -303,10 +303,11 @@ local function modify(parent, region, parentData, data, first)
         local state = parent.state
         if trigger then state = parent.states and parent.states[trigger] end
         local reused = false
-        if tick and round and textStr == template and self.subTextFormatters
+        local numeric = tick and round and textStr == template and self.subTextFormatters
           and self.subTextFormatters[symbol] == progress
           and Private.ReplacePlaceHolders == replace and state and state.show ~= false
-          and state.progressType == "timed" and not state.p then
+          and state.progressType == "timed" and not state.p
+        if numeric then
           -- Always query the actual progress getter. Pause, refresh, speed,
           -- expiry and trigger switches must affect this very tick.
           local value = Private.dynamic_texts.p.get(state)
@@ -325,9 +326,10 @@ local function modify(parent, region, parentData, data, first)
           lastSecond = nil
         end
         local font = text:GetFont()
-        -- A reused whole-second token contains only digits. Custom marker
-        -- handlers must still run even when the number has not changed.
-        local value = font and (reused and WeakAuras.ReplaceRaidMarkerSymbols == Private.stockRaidMarkerSymbols
+        -- Stock formats 0 and 99 produce a number, minutes:seconds or
+        -- empty text. Even fractional timers cannot contain raid markers.
+        -- Custom handlers and all other templates retain full expansion.
+        local value = font and (numeric and WeakAuras.ReplaceRaidMarkerSymbols == Private.stockRaidMarkerSymbols
           and textStr or WeakAuras.ReplaceRaidMarkerSymbols(textStr))
         if phase then phaseFinish(m, token) end
         if reused and m then Private.LabCount(m, "text_format_reuse") end
@@ -406,17 +408,16 @@ local function modify(parent, region, parentData, data, first)
 
   function region:ConfigureSubscribers()
     local visible = self:IsShown()
-    if self.Update then
-      if visible then
-        parent.subRegionEvents:AddSubscriber("Update", region)
-      end
+    -- Conditions can alternate two labels (e.g. cooldown and rune grace).
+    -- Drop the previous label's subscriptions when it becomes hidden.
+    -- The immediate Update below refreshes it when shown again.
+    if visible and self.Update then
+      parent.subRegionEvents:AddSubscriber("Update", region)
     else
       parent.subRegionEvents:RemoveSubscriber("Update", region)
     end
-    if self.FrameTick then
-      if visible then
-        parent.subRegionEvents:AddSubscriber("FrameTick", region)
-      end
+    if visible and self.FrameTick then
+      parent.subRegionEvents:AddSubscriber("FrameTick", region)
     else
       parent.subRegionEvents:RemoveSubscriber("FrameTick", region)
     end

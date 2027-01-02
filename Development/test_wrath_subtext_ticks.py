@@ -79,7 +79,82 @@ def prepare(engine, lab=None):
     return lua
 
 
+def add_subscribers(lua):
+    # The stock dispatcher, including first/last subscription callbacks.
+    source=(ROOT/'WeakAuras/SubscribableObject.lua').read_text('utf-8-sig')
+    sub=(ROOT/'WeakAuras/SubRegionTypes/SubText.lua').read_text('utf-8-sig')
+    lua.execute("""
+    local TableHasAnyEntries=function(t)return next(t)~=nil end
+    local CopyTable=function(t)
+      local r={}
+      for k,v in pairs(t) do r[k]=type(v)=='table' and {} or v end
+      return r
+    end
+    local tinsert,tremove=table.insert,table.remove
+    Private.tIndexOf=function(t,v)
+      for i,x in ipairs(t)do if x==v then return i end end
+    end
+    """+source[source.index('local SubscribableObject ='):]+"""
+    events=Private.CreateSubscribableObject()
+    parent.subRegionEvents=events
+    parent.state.expirationTime=Now+10
+    parent.state.duration=10
+    statusChanges=0
+    events:SetOnSubscriptionStatusChanged("FrameTick",function()statusChanges=statusChanges+1 end)
+    function region:Show()self.visible=true end
+    function region:Hide()self.visible=false end
+    function region:IsShown()return self.visible end
+    """+fixture.section(sub,'  function region:ConfigureSubscribers()', '  region.text_text = data.text_text')+
+    fixture.section(sub,'  function region:SetVisible(visible)','  function region:Color('))
+    return lua
+
+
 class Cases:
+    def test_blood_rune_visibility_releases_ticks_and_refreshes_on_show(self):
+        add_subscribers(prepare(self.engine)).execute("""
+        region:SetVisible(false)
+        assert(not events:HasSubscribers("FrameTick") and writes==0)
+        region:SetVisible(true);assert(text.live=='10' and writes==1)
+        region:SetVisible(true)
+        assert(#events.events.FrameTick==1 and #events.events.Update==1 and statusChanges==1)
+        region:SetVisible(false)
+        assert(not events:HasSubscribers("FrameTick") and not events:HasSubscribers("Update"))
+        assert(statusChanges==2)
+        local before=writes
+        parent.state.expirationTime=Now+4
+        events:Notify("FrameTick");events:Notify("Update")
+        assert(writes==before and text.live=='10')
+        region:SetVisible(true);assert(writes==before+1 and text.live=='4')
+        region:SetVisible(false);configure('3.p',60,true);region:ConfigureSubscribers()
+        parent.states[3]={show=true,progressType='timed',duration=2.5,expirationTime=Now+2.5}
+        events:Notify("FrameTick");assert(text.live=='4')
+        region:SetVisible(true);assert(text.live=='2.5')
+        parent.states[3].expirationTime=Now+1.6
+        events:Notify("FrameTick");assert(text.live=='1.6')
+        region:SetVisible(false);parent.states[3].show=false
+        region:SetVisible(true);assert(text.live=='')
+        """)
+
+    def test_hidden_rune_does_not_repeat_or_unsubscribe_sibling(self):
+        add_subscribers(prepare(self.engine)).execute("""
+        local n=0
+        local other={FrameTick=function()n=n+1 end}
+        events:AddSubscriber("FrameTick",other)
+        for i=1,16 do
+          region:SetVisible(true)
+          parent.state.expirationTime=Now+5
+          events:Notify("FrameTick")
+          assert(text.live=='5' and #events.events.FrameTick==2)
+          region:SetVisible(false)
+          local w=writes
+          parent.state.expirationTime=Now+8
+          events:Notify("FrameTick");events:Notify("Update")
+          assert(writes==w and #events.events.FrameTick==1 and #events.events.Update==0)
+        end
+        assert(n==32 and statusChanges==1)
+        events:RemoveSubscriber("FrameTick", other);assert(statusChanges==2)
+        """)
+
     def test_player_name_single_read_and_realm_fallback(self):
         lua=fixture.vm(self.engine)
         source=(ROOT/'WeakAuras/WeakAuras.lua').read_text('utf-8-sig')
@@ -105,13 +180,16 @@ class Cases:
     def test_numeric_reuse_respects_external_marker_replacements(self):
         prepare(self.engine).execute("""
         step(9.8);step(9.7)
-        assert(markerCalls()==1 and text.live=='9')
+        assert(markerCalls()==0 and text.live=='9')
         local stock=WeakAuras.ReplaceRaidMarkerSymbols
         WeakAuras.ReplaceRaidMarkerSymbols=function(s)return s..' external' end
         region:FrameTick();assert(text.live=='9 external')
         WeakAuras.ReplaceRaidMarkerSymbols=stock
-        step(9.6);assert(markerCalls()==1 and text.live=='9')
-        step(8.7);assert(markerCalls()==2)
+        step(9.6);assert(markerCalls()==0 and text.live=='9')
+        step(8.7);assert(markerCalls()==0)
+        configure('3.p',60,true);step(2.4);assert(markerCalls()==0 and text.live=='2.4')
+        parent.states[3].p=3.1;step(2.3);assert(markerCalls()==1 and text.live=='3.1')
+        parent.states[3].p=nil;region:Update();assert(markerCalls()==2)
         """)
 
     def test_exact_bucket_boundaries_and_invalidation(self):
