@@ -37,6 +37,20 @@ function WeakAuras.GetRange(unit, checkVisible)
   return LibRangeCheck:GetRange(unit, checkVisible);
 end
 
+-- Measure only generated Range Check bounds, never other GetRange users.
+-- The live hitbox library is called exactly once, even in paired sessions.
+function Private.ExecEnv.RangeBounds(unit)
+  local m = rawget(_G, "MortoizeLabMeter") and Private.GetLabMeter()
+  if not m or rawget(m, "rangeDetail") ~= true or rawget(m, "phaseSample") ~= true then
+    return WeakAuras.GetRange(unit, true)
+  end
+  local token = Private.LabStart(m, "range_bounds")
+  local ok, low, high = pcall(WeakAuras.GetRange, unit, true)
+  Private.LabFinish(m, "range_bounds", token)
+  if not ok then error(low, 0) end
+  return low, high
+end
+
 function WeakAuras.CheckRange(unit, range, operator)
   local min, max = LibRangeCheck:GetRange(unit, true);
   if (type(range) ~= "number") then
@@ -8591,7 +8605,7 @@ Private.event_prototypes = {
       local ret = [=[
           local unit = %q;
           local WeakAuras = WeakAuras;
-          local min, max = WeakAuras.GetRange(unit, true);
+          local min, max = Private.ExecEnv.RangeBounds(unit);
           local nativeDistance, nativeDistanceKind, nativeDistanceSampleTime;
           if type(WeakAuras.GetWrathDisplayDistanceFields) == "function" then
             nativeDistance, nativeDistanceKind, nativeDistanceSampleTime = WeakAuras.GetWrathDisplayDistanceFields(unit);

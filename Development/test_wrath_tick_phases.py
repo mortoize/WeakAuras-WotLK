@@ -148,6 +148,118 @@ class Cases:
         assert(run() and s[''].additionalProgress[1].width==11)
         """)
 
+    def test_direction_first_on_cold_display_no_mutable_alias(self):
+        self.world().execute(METER + """
+        m.rangeDetail=true;m.loopMetrics=true
+        GetPlayerFacing=function()return 0 end
+        local f=BuildRange('target','<=','8')
+        local s={}
+        local d=WeakAuras.GetWrathTargetDirection()
+        assert(d and d.distance3D==13 and counts.distance_pending==1)
+        d.distance3D=900;d.sampleTime=200
+        assert(f(s,'FRAME_UPDATE') and s.nativeDistance==13 and World.positionReads==4)
+        assert(s.maxRange==8 and s.nativeDistanceSampleTime==100)
+        World.legacyMax=9;assert(not f(s,'FRAME_UPDATE') and #World.rangeCalls==2)
+        World.visible.target=false;World.legacyMax=6
+        assert(f(s,'FRAME_UPDATE') and not s.nativeDistance)
+        World.visible.target=true;World.positions.target={0,6,8,0}
+        assert(f(s,'FRAME_UPDATE') and s.nativeDistance==10 and World.positionReads==8)
+        """)
+
+    def test_both_orders_repeat_every_100ms_without_extra_hitbox_reads(self):
+        for first in (True,False):
+            lua=self.world()
+            lua.globals().first=first
+            lua.execute(METER + """
+            m.rangeDetail=true;m.loopMetrics=true
+            local reads=0
+            GetPlayerFacing=function()reads=reads+1;return 0 end
+            local f=BuildRange('target','<=','8')
+            local s={}
+            for i=1,100 do
+              World.clock=World.clock+.101
+              World.positions.target={0,i,0,0}
+              if first then assert(f(s,'FRAME_UPDATE')) end
+              local d=WeakAuras.GetWrathTargetDirection()
+              if not first then assert(f(s,'FRAME_UPDATE')) end
+              assert(d.distance3D==i and d.direction=='LEFT' and s.nativeDistance==i)
+              assert(d.playerPosition==nil and s.targetPosition==nil and d.player==nil)
+            end
+            assert(reads==200 and #World.rangeCalls==100)
+            if first then
+              assert(counts.distance_reverse==100 and World.positionReads==600)
+            else
+              assert(counts.distance_seed==99 and counts.distance_pending==1 and World.positionReads==400)
+            end
+            """)
+
+    def test_clock_identity_motion_map_and_facing_invalidation(self):
+        changes=[
+            ("World.clock=100.001", "13"),
+            ("World.guids.target='OTHER'", "13"),
+            ("World.guids.player='OTHER'", "13"),
+            ("World.positions.target={0,6,8,0}", "10"),
+            ("World.positions.player={3,4,0,0};World.positions.target={6,8,12,0}", "13"),
+            ("World.positions.target[4]=1;World.positions.player[4]=1", "13"),
+            ("local old=UnitPosition;UnitPosition=function(u)return old(u)end", "13"),
+        ]
+        for change,dist in changes:
+            with self.subTest(change=change):
+                self.world().execute(METER+"""
+                m.rangeDetail=true
+                GetPlayerFacing=function()return 0 end
+                AssertDisplayDistance('target',5,13)
+                """+change+"""
+                local d=WeakAuras.GetWrathTargetDirection()
+                assert(World.positionReads==8 and not counts.distance_reverse and d.distance3D=="""+dist+""")
+                """)
+        for fault in ("World.guids.target='NEW'", "UnitPosition=nil", "GetPlayerFacing=nil"):
+            with self.subTest(fault=fault):
+                self.world().execute(METER+"""
+                m.rangeDetail=true
+                GetPlayerFacing=function()return 0 end
+                AssertDisplayDistance('target',5,13)
+                World.positionHook=function(u,n)if n==6 then """+fault+""" end end
+                local d=WeakAuras.GetWrathTargetDirection()
+                assert(d==nil and not counts.distance_reverse)
+                """)
+
+    def test_failed_pose_drops_stale_target_only(self):
+        self.world().execute("""
+        GetPlayerFacing=function()return 0 end
+        AssertDisplayDistance('focus',5,13)
+        AssertDisplayDistance('target',5,13)
+        World.positions.target[4]=1
+        local d,r=Private.GetWrathTargetDirection()
+        assert(d==nil and r=='DIFFERENT_MAP')
+        World.positions.target={0,6,8,0}
+        AssertDisplayDistance('target',6,10)
+        AssertDisplayDistance('focus',5,13)
+        assert(World.positionReads==14)
+        """)
+
+    def test_timing_separates_pure_replay_and_bounds_failures(self):
+        self.world().execute(METER + """
+        m.rangeDetail=true;m.phaseSample=true;m.rangePairs=true
+        function m:CanMatch(key)assert(key=='range_pair');return true end
+        function m:Matched(tag,key,a,b)
+          assert(ends.range_display==2 and ends.range_bounds==2 and starts.range_replay==1)
+          assert(a() and b() and b() and a());return true
+        end
+        local f=BuildRange('target','<=','8')
+        local state={}
+        assert(f(state,'FRAME_UPDATE') and f(state,'FRAME_UPDATE'))
+        assert(counts.range_ok==1 and #World.rangeCalls==2 and World.positionReads==4)
+        assert(ends.range_replay==1 and bad==0)
+        m.phaseSample=false;f(state,'FRAME_UPDATE')
+        m.phaseSample=true;m.rangeDetail=nil;m.rangePairs=false;f(state,'FRAME_UPDATE')
+        assert(starts.range_bounds==2 and starts.range_display==2 and starts.range_replay==1)
+        m.rangeDetail=true
+        WeakAuras.GetRange=function()error("bounds")end
+        assert(not pcall(f,state,'FRAME_UPDATE'))
+        assert(ends.range_bounds==3 and starts.range_display==2 and ends.range_replay==1)
+        """)
+
     def test_quiet_cost_phase_preserves_uid_and_error_owner(self):
         self.lua.execute("""
         MortoizeLabMeter.loopMetrics=true

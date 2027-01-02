@@ -257,3 +257,22 @@ Single %p and %N.p timed text retain live progress and subsecond
 precision. Guarded floor/ceil reuse applies through 60 seconds with
 the configured threshold and stock marker handling. Verify current
 CENTER icon and CENTER/INNER_CENTER bar geometry on each tick.
+
+## RC9 Range Check
+
+The trigger always reads legacy hitbox bounds. When rangeDetail and phaseSample
+are enabled, range_bounds times that read, range_display times the protected
+lookup, and range_replay times the optional independent conversion comparison
+on a scalar cache hit. The enclosing range phase includes measurement costs.
+The replay callbacks only convert the validated input. They may be repeated
+without host API reads. The copy and direct results are checked after timing.
+
+distance_pending counts cold direction seeds, distance_seed updates an existing
+matching target entry, and distance_reverse counts a validated use of the
+one-shot display position pair. This last pair is private transient data for
+the current target. The direction reader consumes it only on the same clock
+tick when both current positions, maps and identities still match. A change
+requires two fresh position pairs. Both heading reads remain mandatory.
+Failure invalidates the target display entry except for unsupported geometry.
+The display-only 100 ms window never authorizes stale orientation. No paired
+sample, report, saved variable or public result includes raw coordinates.

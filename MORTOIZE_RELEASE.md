@@ -1,3 +1,15 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC9
+
+Target direction and display distance can share validated native geometry
+in either call order. The reverse path requires the exact same clock tick,
+matching identities, maps and fresh positions. Body facing and legacy
+hitbox checks remain live. Old clients retain their original range rules.
+
+Hidden SubText labels release update subscriptions and refresh on show.
+Numeric timers can skip stock marker expansion. Custom handlers stay live.
+Lua Lab can separate range bounds, scalar display lookup and diagnostic
+replay. Actual frame time and raid behavior remain to be tested in game.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize-RC8
 
 Keep the display ID on unchanged Power frames so sampled spell cost

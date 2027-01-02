@@ -92,7 +92,8 @@ class Cases:
 
     def consumer_vm(self):
         lua = self.vm()
-        lua.execute("""WeakAuras={L=setmetatable({},{__index=function(_,k)return k end})}
+        lua.execute("""Private.ExecEnv={}
+          WeakAuras={L=setmetatable({},{__index=function(_,k)return k end})}
           World.legacyMin=5;World.legacyMax=8;World.rangeCalls={}
           local library={GetRange=function(_,unit,visible)
             World.rangeCalls[#World.rangeCalls+1]=Pack(unit,visible)
