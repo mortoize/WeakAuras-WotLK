@@ -126,6 +126,10 @@ local matchDataChanged = {}
 -- backend below keeps the original index scanner intact when unavailable.
 local WrathAuras
 
+local function labMeter()
+  return Private.GetLabMeter and Private.GetLabMeter()
+end
+
 local nameplateExists = {}
 
 -- Returns whether a unit id exists. If it exists, the GUID is returned
@@ -333,7 +337,9 @@ end
 
 local function CheckScanFuncs(scanFuncs, unit, filter, key)
   if scanFuncs then
+    local meter = labMeter()
     for triggerInfo in pairs(scanFuncs) do
+      if meter then Private.LabCount(meter, "trigger_checks") end
       if triggerInfo.fetchTooltip then
         local md = matchData[unit][filter][key]
         md:UpdateTooltip(GetTime())
@@ -1866,10 +1872,14 @@ local function UnitToUnitType(unit)
 end
 
 local function ScanUnit(time, unit)
+  local meter = labMeter()
+  if meter then Private.LabCount(meter, "scan_unit") end
   ScanGroupUnit(time, matchDataChanged, UnitToUnitType(unit), unit)
 end
 
 local function AddScanFuncs(triggerInfo, filter, unit, scanFuncName, scanFuncSpellId, scanFuncGeneral)
+  local binding = unit and WrathAuras and WrathAuras.bindings[unit]
+  if binding then binding.watchChanged = true end
   if triggerInfo.auranames then
     for _, name in ipairs(triggerInfo.auranames) do
       if name ~= "" then
@@ -1898,6 +1908,8 @@ local function AddScanFuncs(triggerInfo, filter, unit, scanFuncName, scanFuncSpe
 end
 
 local function RemoveScanFuncs(triggerInfo, filter, unit, scanFuncName, scanFuncSpellId, scanFuncGeneral)
+  local binding = unit and WrathAuras and WrathAuras.bindings[unit]
+  if binding then binding.watchChanged = true end
   if triggerInfo.auranames then
     for _, name in ipairs(triggerInfo.auranames) do
       if name ~= "" then
@@ -2102,6 +2114,33 @@ do
     return order[candidate.auraInstanceID] and order[previous.auraInstanceID]
        and order[candidate.auraInstanceID] < order[previous.auraInstanceID] or false
   end
+  -- Preserve the existing protected call and result boundary on all paths.
+  local function measured(scope, fn, ...)
+    local m = labMeter()
+    if not m then return pcall(fn, ...) end
+    Private.LabCount(m, scope)
+    local t = Private.LabStart(m, scope)
+    local ok = pcall(fn, ...)
+    Private.LabFinish(m, scope, t)
+    return ok
+  end
+
+  local function notice(entry, isDelta)
+    local m = labMeter()
+    if not m then return end
+    local first = next(entry.aliases)
+    if first and next(entry.aliases, first) then Private.LabCount(m, "alias") end
+    if isDelta then
+      if entry.labLegacy then Private.LabCount(m, "legacy_delta") end
+      if entry.labDelta then Private.LabCount(m, "multi_delta") end
+      entry.labDelta = true
+    else
+      if entry.labDelta then Private.LabCount(m, "delta_legacy") end
+      entry.labLegacy = true
+      Private.LabCount(m, "read_request")
+    end
+  end
+
   function W:Ready()
     if self.tooltipRetryAt and GetTime() < self.tooltipRetryAt then return false end
     local available = type(C_UnitAuras) == "table"
@@ -2119,6 +2158,8 @@ do
       return false
     end
     if not providerMatches(self.provider) then
+      local m = labMeter()
+      if m and next(self.canonical) then Private.LabCount(m, "provider_swap") end
       self.provider = {namespace = C_UnitAuras, bulk = C_UnitAuras.GetUnitAuras,
         lookup = C_UnitAuras.GetAuraDataByAuraInstanceID, filtered = C_UnitAuras.IsAuraFilteredOutByInstanceID,
         guid = UnitGUID, exists = UnitExists, visible = UnitIsVisible, tooltipOwner = GameTooltip,
@@ -2166,6 +2207,8 @@ do
     local guid = UnitExistsFixed(unit)
     local binding = self.bindings[unit]
     if binding and binding.guid ~= guid then
+      local m = labMeter()
+      if m then Private.LabCount(m, "rebind") end
       self:Detach(unit)
       binding = nil
     end
@@ -2178,6 +2221,11 @@ do
       if not entry then
         entry = {guid = guid, aliases = {}, filters = {HELPFUL = {}, HARMFUL = {}}, revision = 0, full = true}
         self.canonical[guid] = entry
+        local m = labMeter()
+        if m then
+          Private.LabCount(m, "seed")
+          Private.LabCount(m, "read_request")
+        end
       end
       binding = {guid = guid, entry = entry, revisions = {}}
       self.bindings[unit] = binding
@@ -2186,13 +2234,15 @@ do
     end
     return binding
   end
-  function W:Read(unit, entry)
+  function W:Read(unit, entry, reference)
     local p = self.provider
+    local m = not reference and labMeter()
     requireProvider(self, p)
     local filters = {HELPFUL = {}, HARMFUL = {}}
     local ids = {}
     for filter, map in pairs(filters) do
       local list = dense(p.bulk(unit, filter), 255)
+      if m then Private.LabCount(m, "bulk_rows", #list) end
       requireProvider(self, p)
       for _, a in ipairs(list) do
         local row = copyAura(a)
@@ -2204,6 +2254,21 @@ do
     end
     if UnitExistsFixed(unit) ~= entry.guid or not UnitIsVisibleFixed(unit) then error("Changed aura binding") end
     requireProvider(self, p)
+    if m then
+      if entry.retryAt then Private.LabCount(m, "recovery") end
+      if not entry.retryAt and entry.provider == p then entry.comparableRevision = entry.revision + 1 end
+      for filter, map in pairs(filters) do
+        local count, old = 0, entry.filters[filter]
+        for id, row in pairs(map) do
+          if not same(old[id], row) then
+            row.changedRevision = entry.revision + 1
+            count = count + 1
+          end
+        end
+        for id in pairs(old) do if not map[id] then count = count + 1 end end
+        if count > 0 then Private.LabCount(m, filter == "HELPFUL" and "changed_help" or "changed_harm", count) end
+      end
+    end
     entry.filters = filters
     entry.provider = p
     entry.revision = entry.revision + 1
@@ -2224,7 +2289,7 @@ do
     local entry = binding.entry
     if entry.retryAt and time < entry.retryAt then return nil end
     if entry.full then
-      local ok = pcall(self.Read, self, unit, entry)
+      local ok = measured("read", self.Read, self, unit, entry)
       if not ok then
         self:Failure(entry, time)
         return nil
@@ -2250,31 +2315,88 @@ do
     end
     matchData[unit][filter][key] = nil
   end
-  function W:Project(time, unit, filter, binding, check)
+  -- Never skip a watched row. An unaffected, unreferenced player row can
+  -- avoid the ordinary per-row unit/caster/GUID queries on a single revision.
+  -- Both old and new identity must match, even for a reused instance ID.
+  local function unaffected(data, a, id, binding, time, name, player)
+    if not data or data.lastChanged == time or data.tooltipUpdated or next(data.auras)
+       or data.auraInstanceID ~= id or data.GUID ~= binding.guid or data.unitName ~= name
+       or (a.sourceUnit and a.sourceUnit ~= "player") then return false end
+    return data.unitCaster == a.sourceUnit and data.casterName == (a.sourceUnit and name or "")
+      and data.isCastByPlayer == (a.sourceUnit and player or false) and not data.isBossDebuff
+      and data.name == a.name and data.spellId == a.spellId and data.icon == a.icon
+      and data.stacks == a.applications and data.debuffClass == FixDebuffClass(a.dispelName)
+      and data.duration == a.duration and data.expirationTime == a.expirationTime
+      and data.isStealable == a.isStealable
+  end
+
+  local function simple(lookup)
+    for _, triggers in pairs(lookup or emptyList) do
+      for trigger in pairs(triggers) do
+        if trigger.groupTrigger or trigger.fetchTooltip or trigger.remainingFunc or trigger.scanFunc
+           or trigger.fetchRole or trigger.fetchRaidMark then return false end
+      end
+    end
+    return true
+  end
+
+  function W:Project(time, unit, filter, binding, check, narrow)
     local entry = binding.entry
+    local revision = entry.revision
+    local m = labMeter()
+    local name, player
+    if narrow and m and m.mode ~= "baseline" and not entry.labBlocked and not binding.watchChanged
+      and binding.revisions[filter] == revision - 1 and entry.comparableRevision == revision then
+      name, player = GetUnitName(unit, false), IsCasterPlayer(unit)
+    end
     local p = self.provider
     requireProvider(self, p, entry)
     local current = matchData[unit] and matchData[unit][filter]
     if current then
       for id in pairs(current) do if not entry.filters[filter][id] then self:Remove(unit, filter, id) end end
     end
+    local rows, skipped = 0, 0
     for id, a in pairs(entry.filters[filter]) do
-      local updated = UpdateMatchData(time, matchDataChanged, unit, id, filter, a.name, a.icon, a.applications,
-        FixDebuffClass(a.dispelName), a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
-        IsBossDebuff(a.sourceUnit), IsCasterPlayer(a.sourceUnit), a.spellId)
-      if updated and check then check(a, id) end
+      local skip = name and current and a.changedRevision ~= revision and not binding.watchChanged and unaffected(current[id], a, id, binding, time, name, player)
+      if skip and m.mode == "candidate" then
+        current[id].time = time
+        skipped = skipped + 1
+      else
+        local updated = UpdateMatchData(time, matchDataChanged, unit, id, filter, a.name, a.icon, a.applications,
+          FixDebuffClass(a.dispelName), a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
+          IsBossDebuff(a.sourceUnit), IsCasterPlayer(a.sourceUnit), a.spellId)
+        if m then
+          rows = rows + 1
+          if skip and updated then
+            Private.LabCount(m, "verify_diff")
+            entry.labBlocked = true
+            entry.full = true
+            self.dirty[entry] = true
+          end
+        end
+        if updated and check then check(a, id) end
+      end
     end
-    binding.revisions[filter] = entry.revision
-    matchDataUpToDate[unit] = matchDataUpToDate[unit] or {}
-    matchDataUpToDate[unit][filter] = true
+    if m then
+      if rows > 0 then Private.LabCount(m, "project_rows", rows) end
+      if skipped > 0 then Private.LabCount(m, "skip_rows", skipped) end
+    end
     if UnitExistsFixed(unit) ~= entry.guid or not UnitIsVisibleFixed(unit) then error("Changed aura binding") end
     requireProvider(self, p, entry)
     if self.tooltipRetryAt and time < self.tooltipRetryAt then error("Failed native aura tooltip") end
+    if self.bindings[unit] ~= binding or entry.revision ~= revision then
+      if m then Private.LabCount(m, "unstable") end
+      if next(entry.aliases) then self.dirty[entry] = true end
+      return
+    end
+    binding.revisions[filter] = revision
+    matchDataUpToDate[unit] = matchDataUpToDate[unit] or {}
+    matchDataUpToDate[unit][filter] = true
   end
   function W:Prepare(time, unit, filter)
     local binding = self:Ensure(time, unit)
     if not binding then return false end
-    if binding.revisions[filter] ~= binding.entry.revision and not pcall(self.Project, self, time, unit, filter, binding) then
+    if binding.revisions[filter] ~= binding.entry.revision and not measured("project", self.Project, self, time, unit, filter, binding) then
       self:Failure(binding.entry, time)
       return false
     end
@@ -2284,14 +2406,17 @@ do
     local binding = self:Ensure(time, unit)
     if not binding then return false end
     if binding.revisions[filter] ~= binding.entry.revision then
-      local ok = pcall(self.Project, self, time, unit, filter, binding, function(a, id)
+      local m = labMeter()
+      local narrow = m and m.mode ~= "baseline" and unit == "player"
+        and not (nameGroup or spellGroup or generalGroup or general) and simple(names) and simple(spells)
+      local ok = measured("project", self.Project, self, time, unit, filter, binding, function(a, id)
         CheckScanFuncs(names and names[a.name], unit, filter, id)
         CheckScanFuncs(nameGroup and nameGroup[a.name], unit, filter, id)
         CheckScanFuncs(spells and spells[a.spellId], unit, filter, id)
         CheckScanFuncs(spellGroup and spellGroup[a.spellId], unit, filter, id)
         CheckScanFuncs(general, unit, filter, id)
         CheckScanFuncs(generalGroup, unit, filter, id)
-      end)
+      end, narrow)
       if not ok then
         self:Failure(binding.entry, time)
         return false
@@ -2305,6 +2430,7 @@ do
     if not binding then return false end
     -- Even after a same-frame delta this can be a new legacy-only change.
     -- Coalesce every legacy notice, but never discard it based on event order.
+    notice(binding.entry, false)
     binding.entry.full = true
     self.dirty[binding.entry] = true
     return true
@@ -2314,6 +2440,11 @@ do
     requireProvider(self, p, entry)
     if type(info) ~= "table" or (info.isFullUpdate ~= nil and type(info.isFullUpdate) ~= "boolean") then error("Invalid aura delta") end
     if info.isFullUpdate then
+      local m = labMeter()
+      if m then
+        Private.LabCount(m, "full_delta")
+        Private.LabCount(m, "read_request")
+      end
       entry.full = true
       return
     end
@@ -2354,30 +2485,74 @@ do
     if UnitExistsFixed(unit) ~= entry.guid then error("Changed aura binding") end
     requireProvider(self, p, entry)
     local changed = false
+    local m = labMeter()
+    local helpful, harmful = 0, 0
     for filter, map in pairs(changes) do
       for id, row in pairs(map) do
         row = row or nil
         if not same(entry.filters[filter][id], row) then
           entry.filters[filter][id] = row
+          if m then
+            if row then row.changedRevision = entry.revision + 1 end
+            if filter == "HELPFUL" then helpful = helpful + 1 else harmful = harmful + 1 end
+          end
           changed = true
         end
       end
     end
-    if changed or next(changes.HELPFUL) or next(changes.HARMFUL) then entry.revision = entry.revision + 1 end
+    if changed or next(changes.HELPFUL) or next(changes.HARMFUL) then
+      entry.revision = entry.revision + 1
+      -- Only the immediately preceding revision is eligible for targeted work.
+      -- Retain no delta payloads, names or ID lists beyond this callback.
+      if m then entry.comparableRevision = entry.revision end
+    end
+    if m then
+      if helpful > 0 then Private.LabCount(m, "changed_help", helpful) end
+      if harmful > 0 then Private.LabCount(m, "changed_harm", harmful) end
+    end
   end
   function W:Delta(time, unit, info)
     if not self:Watched(unit) then return false end
     local binding = self:Bind(unit)
     if not binding then return false end
     local entry = binding.entry
+    notice(entry, true)
     if entry.revision == 0 or entry.provider ~= self.provider then entry.full = true
     else
-      local ok = pcall(self.Apply, self, unit, entry, info)
-      if not ok then self:Failure(entry, time) end
+      local ok = measured("apply", self.Apply, self, unit, entry, info)
+      if not ok then
+        local m = labMeter()
+        if m then
+          Private.LabCount(m, "bad_payload")
+          Private.LabCount(m, "read_request")
+        end
+        self:Failure(entry, time)
+      end
     end
     self.dirty[entry] = true
     return true
   end
+  -- Verification never fires triggers. A provider change, a rebound alias or a
+  -- nested notification invalidates both the comparison and its timing.
+  local function verifyDelta(self, m, unit, entry)
+    local binding, revision, provider = self.bindings[unit], entry.revision, self.provider
+    local reference = {guid = entry.guid, revision = 0}
+    local ok = pcall(self.Read, self, unit, reference, true)
+    if not ok or self.bindings[unit] ~= binding or entry.revision ~= revision
+      or self.dirty[entry] or self.provider ~= provider or not providerMatches(provider) then
+      Private.LabCount(m, "unstable")
+      return
+    end
+    for filter, map in pairs(reference.filters) do
+      local cached = entry.filters[filter]
+      for id, a in pairs(map) do
+        if not same(a, cached[id]) then return false end
+      end
+      for id in pairs(cached) do if not map[id] then return false end end
+    end
+    return true
+  end
+
   function W:Flush(time)
     if next(self.bindings) and not self:Ready() then
       for unit in pairs(self.bindings) do
@@ -2404,10 +2579,30 @@ do
         end
       end
       if unit then
+        local m = labMeter()
+        local delta = entry.labDelta
+        if m and entry.labLegacy and not delta then Private.LabCount(m, "legacy_only") end
+        if entry.labLegacy or delta then entry.labLegacy, entry.labDelta = nil, nil end
         if not entry.retryAt or time >= entry.retryAt then
-          if entry.full and not pcall(self.Read, self, unit, entry) then self:Failure(entry, time) end
+          if m and m.mode == "verify" and delta and not entry.full and not entry.labBlocked then
+            local equal = verifyDelta(self, m, unit, entry)
+            if equal == false then
+              Private.LabCount(m, "verify_diff")
+              entry.full = true
+              Private.LabCount(m, "read_request")
+              entry.labBlocked = entry.labMismatch
+              entry.labMismatch = true
+            elseif equal then
+              Private.LabCount(m, "verify_ok")
+            end
+          end
+          if entry.full and not measured("read", self.Read, self, unit, entry) then self:Failure(entry, time) end
         end
-        for alias in pairs(entry.aliases) do ScanUnit(time, alias) end
+        for alias in pairs(entry.aliases) do
+          local b = self.bindings[alias]
+          ScanUnit(time, alias)
+          if b then b.watchChanged = nil end
+        end
       end
     end
   end

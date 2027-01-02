@@ -1,3 +1,10 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC1
+
+Optional Lua Lab v1 measurements for aura dispatch, cooldowns, combat log and geometry.
+Candidate mode limits repeated player aura projection. Verify mode compares snapshots
+without a second trigger dispatch. No display imports or configuration changes required.
+Offline results do not establish native timings or raid performance.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize
 
 Stable WotLK 3.3.5a maintenance release. Includes the integrated compatibility and text region updates. The original upstream version, authors and credits are preserved.

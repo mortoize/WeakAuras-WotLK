@@ -1260,6 +1260,9 @@ function HandleEvent(frame, event, ...)
 
   if not(WeakAuras.IsPaused()) then
     if event == "COMBAT_LOG_EVENT_UNFILTERED" then
+      local m = Private.GetLabMeter and Private.GetLabMeter()
+      local t = m and Private.LabStart(m, "cleu")
+      if m then Private.LabCount(m, "cleu") end
       -- Complete supplied callbacks already identify the interested subtype. Do
       -- not capture/normalize a native payload which no loaded trigger uses.
       local subevent = select(2, ...)
@@ -1267,7 +1270,10 @@ function HandleEvent(frame, event, ...)
         or (loaded_events[event] and loaded_events[event][subevent])
       if interested then
         Private.ScanEvents(event, Private.GetCombatLogEventInfo(...));
+      elseif m then
+        Private.LabCount(m, "cleu_skip")
       end
+      if m then Private.LabFinish(m, "cleu", t) end
     else
       Private.ScanEvents(event, ...);
     end
@@ -2462,9 +2468,15 @@ do
   local shootStart
   local shootDuration
 
+  local function countRead(key)
+    local m = Private.GetLabMeter and Private.GetLabMeter()
+    if m then Private.LabCount(m, key) end
+  end
+
   local function GetRuneDuration()
     local runeDuration = -100;
     for id in pairs(runes) do
+      countRead("rune_read")
       local _, duration = GetRuneCooldown(id);
       duration = duration or 0;
       runeDuration = duration > 0 and duration or runeDuration
@@ -2474,7 +2486,9 @@ do
 
   local function CheckGCD()
     local event;
+    countRead("cd_read")
     local startTime, duration = GetSpellCooldown(61304)
+    countRead("cd_read")
     shootStart, shootDuration = GetSpellCooldown(5019)
     if(duration and duration > 0) then
       if not(gcdStart) then
@@ -2743,8 +2757,13 @@ do
       end
     end,
 
-    CheckSpellCooldowns = function(self, runeDuration)
+    CheckSpellCooldowns = function(self, runeDuration, measuredPass)
       for id in pairs(self.data) do
+        -- The spell and rune registries already have unique keys per pass.
+        -- Only GCD and Shoot can overlap this pass's preceding CheckGCD reads.
+        if measuredPass and (id == 61304 or id == 5019) then
+          Private.LabCount(measuredPass, "cd_repeat")
+        end
         self:CheckSpellCooldown(id, runeDuration)
       end
     end,
@@ -3116,6 +3135,7 @@ do
   function Private.CheckRuneCooldown()
     local runeDuration = -100;
     for id in pairs(runes) do
+      countRead("rune_read")
       local startTime, duration = GetRuneCooldown(id);
       startTime = startTime or 0;
       duration = duration or 0;
@@ -3166,6 +3186,7 @@ do
   ---@param id string
   ---@param runeDuration? number
   function WeakAuras.GetSpellCooldownUnified(id, runeDuration)
+    countRead("cd_read")
     local startTimeCooldown, durationCooldown, enabled = GetSpellCooldown(id)
     enabled = enabled == 1 and true or false
 
@@ -3209,6 +3230,7 @@ do
 
     local startTime, duration = startTimeCooldown, durationCooldown
 
+    countRead("charge_read")
     local count = GetSpellCount(id)
 
     return startTime, duration, unifiedCooldownBecauseRune,
@@ -3371,7 +3393,7 @@ do
   function Private.CheckCooldownReady()
     CheckGCD();
     local runeDuration = Private.CheckRuneCooldown();
-    SpellDetails:CheckSpellCooldowns(runeDuration);
+    SpellDetails:CheckSpellCooldowns(runeDuration, Private.GetLabMeter and Private.GetLabMeter());
   end
 
   ---@private
@@ -3391,6 +3413,7 @@ do
 
     if not(runes[id]) then
       runes[id] = true;
+      countRead("rune_read")
       local startTime, duration = GetRuneCooldown(id);
 
       if(not startTime or startTime == 0) then

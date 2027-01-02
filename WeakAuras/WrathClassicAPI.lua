@@ -3,6 +3,30 @@ local _, Private = ...
 local unpack, select, type, pcall = unpack, select, type, pcall
 local floor, abs, sqrt, cos, sin, atan, pi = math.floor, math.abs, math.sqrt, math.cos, math.sin, math.atan, math.pi
 
+-- Explicit Lua Lab sessions only. Never retain the meter, user identifiers or
+-- event payloads. A missing, partial or failed observer cannot own dispatch.
+function Private.GetLabMeter()
+  local m = rawget(_G, "MortoizeLabMeter")
+  if type(m) ~= "table" or rawget(m, "version") ~= 1 then return end
+  local mode = rawget(m, "mode")
+  if (mode == "baseline" or mode == "verify" or mode == "candidate")
+    and type(rawget(m, "Count")) == "function" and type(rawget(m, "Start")) == "function"
+    and type(rawget(m, "Finish")) == "function" then return m end
+end
+
+function Private.LabCount(m, key, amount)
+  return pcall(m.Count, m, "WA", key, amount or 1)
+end
+
+function Private.LabStart(m, key)
+  local ok, t = pcall(m.Start, m, "WA", key)
+  if ok then return t end
+end
+
+function Private.LabFinish(m, key, t)
+  if t ~= nil then pcall(m.Finish, m, "WA", key, t) end
+end
+
 local function finite(value)
   return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
 end
@@ -55,15 +79,23 @@ end
 function Private.GetCombatLogEventInfo(...)
   local count = select("#", ...)
   if count < 8 then return end
+  local m = Private.GetLabMeter()
   local library = combatLogLibrary()
   if library and type(rawget(library, "GetCombatLogEventInfo")) == "function" then
     local capability = rawget(library, "GetCapability")
-    if type(capability) ~= "function" then return ... end
+    if type(capability) ~= "function" then
+      if m then Private.LabCount(m, "cleu_fallback") end
+      return ...
+    end
     local ok, status, provider = pcall(capability, library, "combatlog")
     -- Absence is a normal legacy profile. Do not allocate a result table or
     -- compare fields that the shared helper would return unchanged anyway.
     -- Capability is read each time so late native install/removal is visible.
-    if not ok or status ~= "available" or provider ~= "native" then return ... end
+    if not ok or status ~= "available" or provider ~= "native" then
+      if m then Private.LabCount(m, "cleu_fallback") end
+      return ...
+    end
+    if m then Private.LabCount(m, "cleu_normalize") end
     local result = pack(pcall(library.GetCombatLogEventInfo, library, ...))
     if result[1] and result.n == count + 1 then
       local matches = true
@@ -76,6 +108,7 @@ function Private.GetCombatLogEventInfo(...)
       if matches then return unpack(result, 2, result.n) end
     end
   end
+  if m then Private.LabCount(m, "cleu_fallback") end
   return ...
 end
 
@@ -374,6 +407,8 @@ end
 -- distance. This does not replace LibRangeCheck's hitbox/spell-range bounds.
 -- The record deliberately exposes no unit token, GUID, map or coordinates.
 function Private.GetWrathUnitDistance(unit)
+  local meter = Private.GetLabMeter()
+  if meter then Private.LabCount(meter, "unit_distance") end
   local ok, value, reason = pcall(readUnitDistance, unit)
   if not ok then return nil, "API_ERROR" end
   return value, reason
@@ -438,6 +473,8 @@ local function readDisplayDistance(unit)
     and now >= cached.value.sampleTime and now - cached.value.sampleTime < 0.1 then
     displaySerial = displaySerial + 1
     cached.used = displaySerial
+    local meter = Private.GetLabMeter()
+    if meter then Private.LabCount(meter, "distance_hit") end
     return copyDistance(cached.value), "OK"
   end
   removeDisplayDistance(unit)
@@ -478,6 +515,8 @@ end
 -- access. No event/frame/timer or active scan is installed. Unknown is never a
 -- false/zero distance; callers receive their own copy of the relative record.
 function Private.GetWrathDisplayDistance(unit)
+  local meter = Private.GetLabMeter()
+  if meter then Private.LabCount(meter, "display_distance") end
   local ok, value, reason = pcall(readDisplayDistance, unit)
   if not ok then clearDisplayDistances(); return nil, "API_ERROR" end
   return value, reason
@@ -552,6 +591,8 @@ end
 -- INVALID_SWING_TYPE, RANGED_WEAPON_UNKNOWN, NOT_RANGED_WEAPON and
 -- EQUIPMENT_CHANGED.
 function Private.GetWrathTargetDirection()
+  local meter = Private.GetLabMeter()
+  if meter then Private.LabCount(meter, "target_direction") end
   local ok, value, reason = pcall(readDirection)
   if not ok then
     return nil, "API_ERROR"
