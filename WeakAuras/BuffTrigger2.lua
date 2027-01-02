@@ -383,15 +383,16 @@ local function UpdateToolTipDataInMatchData(matchData, time)
   return changed
 end
 
-local function UpdateMatchData(time, matchDataChanged, unit, key, filter, name, icon, stacks, debuffClass, duration, expirationTime, unitCaster, isStealable, isBossDebuff, isCastByPlayer, spellId)
-  if not matchData[unit] then
-    matchData[unit] = {}
+local function UpdateMatchData(time, matchDataChanged, unit, key, filter, name, icon, stacks, debuffClass, duration, expirationTime, unitCaster, isStealable, isBossDebuff, isCastByPlayer, spellId, playerName, sandbox)
+  local records = sandbox and sandbox.records or matchData
+  if not records[unit] then
+    records[unit] = {}
   end
-  if not matchData[unit][filter] then
-    matchData[unit][filter] = {}
+  if not records[unit][filter] then
+    records[unit][filter] = {}
   end
-  if not matchData[unit][filter][key] then
-    matchData[unit][filter][key] = {
+  if not records[unit][filter][key] then
+    records[unit][filter][key] = {
       name = name,
       icon = icon,
       stacks = stacks,
@@ -419,7 +420,7 @@ local function UpdateMatchData(time, matchDataChanged, unit, key, filter, name, 
     return true
   end
 
-  local data = matchData[unit][filter][key]
+  local data = records[unit][filter][key]
   local changed = false
 
   if data.name ~= name then
@@ -457,7 +458,7 @@ local function UpdateMatchData(time, matchDataChanged, unit, key, filter, name, 
     changed = true
   end
 
-  local casterName = unitCaster and GetUnitName(unitCaster, false) or ""
+  local casterName = unitCaster and (playerName or GetUnitName(unitCaster, false)) or ""
   if data.casterName ~= casterName then
     data.casterName = casterName
     changed = true
@@ -483,7 +484,7 @@ local function UpdateMatchData(time, matchDataChanged, unit, key, filter, name, 
     changed = true
   end
 
-  local unitName = GetUnitName(unit, false) or ""
+  local unitName = playerName or GetUnitName(unit, false) or ""
   if data.unitName ~= unitName then
     data.unitName = unitName
     changed = true
@@ -498,15 +499,16 @@ local function UpdateMatchData(time, matchDataChanged, unit, key, filter, name, 
   end
 
   if changed then
+    local reverse = sandbox and sandbox.reverse or matchDataByTrigger
     -- Tell old auras that used this match data
     for id, triggerData in pairs(data.auras) do
       for triggernum in pairs(triggerData) do
-        if matchDataByTrigger[id]
-          and matchDataByTrigger[id][triggernum]
-          and matchDataByTrigger[id][triggernum][unit]
-          and matchDataByTrigger[id][triggernum][unit][key]
+        if reverse[id]
+          and reverse[id][triggernum]
+          and reverse[id][triggernum][unit]
+          and reverse[id][triggernum][unit][key]
         then
-          matchDataByTrigger[id][triggernum][unit][key] = nil
+          reverse[id][triggernum][unit][key] = nil
           matchDataChanged[id] = matchDataChanged[id] or {}
           matchDataChanged[id][triggernum] = true
         end
@@ -2358,6 +2360,13 @@ do
     entry.retryAt = nil
     if outcome then
       Private.LabCount(m, outcome)
+      -- Shadow hypothesis only. An incremental event cannot certify that
+      -- a separate legacy event had no further changes, in either order.
+      if pairedBase and pair.serial == 2 and (outcome == "pair_ok" or outcome == "pair_diff")
+        and entry.aliases[unit] and not next(entry.aliases, unit) and next(entry.aliases) == unit then
+        Private.LabCount(m, "elide_probe")
+        Private.LabCount(m, outcome == "pair_ok" and "elide_match" or "elide_reject")
+      end
       if outcome == "pair_diff" then
         -- The required authoritative read has already repaired the cache.
         Private.LabCount(m, "pair_repair")
@@ -2419,7 +2428,7 @@ do
   end
   -- A referenced row requires one exact watch, a single reverse link and
   -- no clone selection or competing matches. Never mutate the trigger index.
-  local function singleWatch(data, id, spells)
+  local function singleWatch(data, id, spells, reverse)
     local owner, refs = next(data.auras)
     if not owner or next(data.auras, owner) then return false end
     local num = next(refs)
@@ -2428,7 +2437,7 @@ do
     local trigger = watchers and next(watchers)
     if not trigger or next(watchers, trigger) or trigger.id ~= owner or trigger.triggernum ~= num
       or trigger.combineMode ~= "showOne" then return false end
-    local index = matchDataByTrigger[owner]
+    local index = reverse[owner]
     index = index and index[num]
     index = index and index.player
     return index and index[id] == data and next(index) == id and not next(index, id)
@@ -2458,6 +2467,102 @@ do
     return true
   end
 
+  -- Exactly the same decision is timed in the isolated comparison and used
+  -- by the candidate. A player fact cache never spans a projection pass.
+  local function decision(data, a, id, binding, time, name, player, revision, exact, reverse)
+    if not data or binding.watchChanged or binding.entry.revision ~= revision
+      or data.tooltipUpdated or (a.sourceUnit and a.sourceUnit ~= "player") then return end
+    if a.changedRevision == revision then return false, false, true end
+    if unaffected(data, a, id, binding, time, name, player) then
+      local referenced = next(data.auras)
+      if not referenced or (exact and singleWatch(data, id, exact, reverse)) then
+        return true, referenced
+      end
+    end
+  end
+
+  local function cachedUpdate(time, changed, unit, id, filter, a, name, player, sandbox)
+    return UpdateMatchData(time, changed, unit, id, filter, a.name, a.icon, a.applications,
+      FixDebuffClass(a.dispelName), a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
+      false, a.sourceUnit and player or false, a.spellId, name, sandbox)
+  end
+
+  -- Explicit matched mode only. No pointers to live reverse indexes, tooltip
+  -- callbacks or trigger handlers enter the two disposable row stores.
+  local function shadowStore(data, id, filter, owner, num)
+    local row = {auras = {}}
+    for key, value in pairs(data) do
+      if type(value) ~= "table" and type(value) ~= "function" then row[key] = value end
+    end
+    local shadow = {records = {player = {[filter] = {[id] = row}}}, reverse = {}, changed = {}, row = row}
+    if owner then
+      row.auras[owner] = {[num] = true}
+      shadow.reverse[owner] = {[num] = {player = {[id] = row}}}
+    end
+    return shadow
+  end
+
+  local function compareRow(m, data, a, id, binding, filter, time, name, player, revision, exact)
+    if not data or data.tooltipUpdated or (a.sourceUnit and a.sourceUnit ~= "player") then return true end
+    local owner, refs = next(data.auras)
+    local num
+    if owner then
+      num = next(refs)
+      if not num or next(data.auras, owner) or next(refs, num) or refs[num] ~= true then return true end
+      local index = GetSubTable(matchDataByTrigger, owner, num, "player")
+      if not index or index[id] ~= data or next(index) ~= id or next(index, id) then return true end
+    end
+    local canMatch = rawget(m, "CanMatch")
+    if type(canMatch) == "function" then
+      local ready, allowed = pcall(canMatch, m)
+      if not ready then return false end
+      if allowed ~= true then return nil end
+    end
+    local left = shadowStore(data, id, filter, owner, num)
+    local right = shadowStore(data, id, filter, owner, num)
+    local before, after
+    local function run(store)
+      return UpdateMatchData(time, store.changed, "player", id, filter, a.name, a.icon, a.applications,
+        FixDebuffClass(a.dispelName), a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
+        IsBossDebuff(a.sourceUnit), IsCasterPlayer(a.sourceUnit), a.spellId, nil, store)
+    end
+    local function baseline()
+      before = run(left)
+      return before
+    end
+    local function candidate()
+      local skip, _, cache = decision(right.row, a, id, binding, time, name, player, revision, exact, right.reverse)
+      if skip then
+        right.row.time = time
+        after = false
+      elseif cache then
+        after = cachedUpdate(time, right.changed, "player", id, filter, a, name, player, right)
+      else
+        after = run(right)
+      end
+      return after
+    end
+    local ok, equal = pcall(m.Matched, m, "WA", "row", baseline, candidate)
+    if ok and equal == nil then return nil end
+    if not ok or not equal or before == nil or before ~= after or binding.entry.revision ~= revision
+      or next(left.changed) ~= next(right.changed) then return false end
+    for _, store in ipairs({left, right}) do
+      local other = store == left and right or left
+      for key, value in pairs(store.row) do
+        if key ~= "auras" and value ~= other.row[key] then return false end
+      end
+    end
+    if owner then
+      if (left.row.auras[owner] == nil) ~= (right.row.auras[owner] == nil)
+        or (left.reverse[owner][num].player[id] == nil) ~= (right.reverse[owner][num].player[id] == nil)
+        or (left.changed[owner] and left.changed[owner][num]) ~= (right.changed[owner] and right.changed[owner][num]) then
+        return false
+      end
+    end
+    Private.LabCount(m, before and "row_changed" or "row_same")
+    return true
+  end
+
   function W:Project(time, unit, filter, binding, check, narrow, exact)
     local entry = binding.entry
     local revision = entry.revision
@@ -2475,18 +2580,35 @@ do
     if current then
       for id in pairs(current) do if not entry.filters[filter][id] then self:Remove(unit, filter, id) end end
     end
-    local rows, skipped, watched = 0, 0, 0
+    local rows, skipped, watched, cached = 0, 0, 0, 0
+    local matched = name and m.mode == "verify" and rawget(m, "matched") == true
+      and type(rawget(m, "Matched")) == "function" and entry.rowBlocked ~= session(m)
     for id, a in pairs(entry.filters[filter]) do
-      local skip = name and current and a.changedRevision ~= revision and not binding.watchChanged and unaffected(current[id], a, id, binding, time, name, player)
-      local referenced = skip and next(current[id].auras)
-      if referenced then skip = exact and singleWatch(current[id], id, exact) end
+      local skip, referenced, cache
+      if name and current and not entry.labBlocked then
+        if matched then
+          matched = compareRow(m, current[id], a, id, binding, filter, time, name, player, revision, exact)
+          if matched == false then
+            Private.LabCount(m, "row_diff")
+            entry.rowBlocked = session(m)
+          end
+        end
+        skip, referenced, cache = decision(current[id], a, id, binding, time, name, player,
+          revision, exact, matchDataByTrigger)
+      end
       if skip and m.mode == "candidate" then
         current[id].time = time
         if referenced then watched = watched + 1 else skipped = skipped + 1 end
       else
-        local updated = UpdateMatchData(time, matchDataChanged, unit, id, filter, a.name, a.icon, a.applications,
-          FixDebuffClass(a.dispelName), a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
-          IsBossDebuff(a.sourceUnit), IsCasterPlayer(a.sourceUnit), a.spellId)
+        local updated
+        if cache and m.mode == "candidate" then
+          updated = cachedUpdate(time, matchDataChanged, unit, id, filter, a, name, player)
+          cached = cached + 1
+        else
+          updated = UpdateMatchData(time, matchDataChanged, unit, id, filter, a.name, a.icon, a.applications,
+            FixDebuffClass(a.dispelName), a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
+            IsBossDebuff(a.sourceUnit), IsCasterPlayer(a.sourceUnit), a.spellId)
+        end
         if m then
           rows = rows + 1
           if skip and updated then
@@ -2503,6 +2625,7 @@ do
       if rows > 0 then Private.LabCount(m, "project_rows", rows) end
       if skipped > 0 then Private.LabCount(m, "skip_rows", skipped) end
       if watched > 0 then Private.LabCount(m, "skip_watched", watched) end
+      if cached > 0 then Private.LabCount(m, "project_cached", cached) end
     end
     if UnitExistsFixed(unit) ~= entry.guid or not UnitIsVisibleFixed(unit) then error("Changed aura binding") end
     requireProvider(self, p, entry)

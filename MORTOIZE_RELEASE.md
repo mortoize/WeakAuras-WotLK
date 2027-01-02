@@ -1,3 +1,12 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC3
+
+Lua Lab can time the original and candidate row update on two private copies
+of the same input. The candidate can reuse player facts for changed rows.
+Separate timings cover combat-log filtering, normalization, cooldown, charge
+and rune reads. Both mixed aura event orders can hide additional changes,
+so the authoritative full read remains mandatory. This release adds no display
+import or saved setting. Offline checks do not establish native timings.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize-RC2
 
 Lua Lab verify sessions can compare both aura event orders against the mandatory

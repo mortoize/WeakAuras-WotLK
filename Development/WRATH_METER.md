@@ -4,12 +4,13 @@ Load order is WrathClassicAPI.lua, BuffTrigger2.lua, GenericTrigger.lua. No adde
 event listener, timer, saved setting or global replacement. The fork reads
 MortoizeLabMeter during active Lua Lab v1 sessions. Missing, incomplete or
 invalid observers do not enable the experiment. Observer calls use pcall.
-The meter receives fixed keys and amounts or its own timing tokens. No source
+The meter receives fixed keys, amounts, timing tokens and, in matched mode,
+two synchronous computations that return booleans. No source
 names, identifiers, positions, aura content or event arguments are exported.
 
 ## Scopes and counters
 
-The four timing scopes are read, apply, project and cleu. A duration is only
+The outer scopes are read, apply, project and cleu. A duration is only
 finished if Start returned a token. The aura scopes surround the original
 protected calls and include failed attempts. The CLEU scope measures the
 unpaused generic trigger ingress, including the early subtype filter.
@@ -47,6 +48,13 @@ unpaused generic trigger ingress, including the early subtype filter.
 - target_direction, unit_distance and display_distance count entry into their
   respective readers. distance_hit counts display cache hits. Existing freshness
   and geometry contracts stay unchanged.
+
+The cd, charge and rune scopes measure physical cooldown, spell count and rune
+queries. gcd_read and shoot_read count specific cooldown probes. cd_cycles
+counts full cooldown passes. cleu_filter measures interest checks and
+cleu_adapter covers normalization including internal meter work up to dispatch.
+cleu_interested includes forwarded short events counted by cleu_short.
+These nested times cannot be added to the surrounding cleu scope.
 
 ## Session modes
 
@@ -94,6 +102,39 @@ In candidate mode coalesced counts only validated explicit full delta
 invalidations whose Apply call was omitted because a full read was already
 pending. It counts neither saved reads nor ordinary incremental deltas.
 Those can still affect tooltip and priority consumers before the read.
+
+## Matched rows and full-read hypotheses
+
+elide_probe counts verify batches with one bound token, one incremental delta
+that advanced the revision and one legacy event. elide_match is retrospective
+agreement and elide_reject is a counterexample. Both orders admit a silent
+change to a stack or an unrelated aura between notifications and the read.
+There is no event-to-snapshot revision contract. No full read is dropped and
+neither counter estimates realized savings.
+
+In candidate mode project_cached counts existing changed rows that reuse
+the player name and player-caster flag sampled within this projection.
+Only simple player watches with a player or absent caster qualify. Changed
+rows still run the complete original mutation, cleanup and trigger checks.
+
+In verify mode with the optional matched flag, two isolated row stores each
+receive a copy of the pre-update fields and private forward, reverse and
+dirty maps. The baseline uses the normal updater. The candidate first runs
+the live decision and then skips a stable row, updates with sampled facts or
+uses the normal updater. This times row work including the decision and the
+protected call. Snapshot copies, per-pass player sampling, equality checks,
+dispatch and display rendering are outside these paired timings. The outer
+project scope includes diagnostic overhead. Run separate baseline and
+candidate sessions to compare actual pass costs.
+
+The Lab controls call order and sample limits. CanMatch is checked before
+allocation when available. Timed rows require existing records, no tooltip,
+and either no references or a single unambiguous owner and reverse link.
+No trigger callback runs on the copies. The live original update still runs
+once. row_same and row_changed count matched rows by the updater result.
+row_diff includes faults and differences in booleans, row fields or reverse
+links. It stops this entry's matched measurements in the current session.
+A controlled field mutation tests the case where both booleans still agree.
 
 ## Reproduction
 

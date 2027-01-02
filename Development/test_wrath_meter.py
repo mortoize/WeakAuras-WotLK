@@ -200,6 +200,137 @@ class Cases:
             assert(counts.skip_rows==310)
             """)
 
+    def test_elision_both_orders_counterexamples(self):
+        for order in (True, False):
+            self.setUp()
+            self.lua.globals().reverse=order
+            self.load('verify')("""
+            Add('p');Tick()
+            for i=1,2 do
+              if not reverse then Emit('UNIT_AURA','player') end
+              server.A.HELPFUL[1].applications=i+2
+              Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}})
+              if i==2 then server.A.HELPFUL[1].applications=9 end
+              if reverse then Emit('UNIT_AURA','player') end
+              Tick()
+            end
+            assert(First('p').stacks==9 and counts.read==3)
+            assert(counts.elide_probe==2 and counts.elide_match==1 and counts.elide_reject==1)
+            assert(counts.pair_repair==1)
+            Emit('UNIT_AURA','player')
+            Emit('UNIT_AURA','player')
+            Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}});Tick()
+            assert(counts.elide_probe==2 and counts.read==4)
+            """)
+
+    def test_same_input_replay_both_orders_single_dispatch(self):
+        for clones in (True, False):
+            result={}
+            for mode in ('baseline','verify','candidate'):
+                self.setUp()
+                self.lua.globals().clones=clones
+                self.load(mode)("""
+                local getter=GetUnitName
+                local calls=0
+                function GetUnitName(...) calls=calls+1;return getter(...) end
+                local m=MortoizeLabMeter
+                m.matched=true
+                local attempts=0
+                function m:Matched(tag,key,left,right)
+                  assert(tag=='WA' and key=='row')
+                  attempts=attempts+1
+                  local a,b
+                  if attempts%2==1 then a=left();b=right() else b=right();a=left() end
+                  assert(type(a)=='boolean' and a==b)
+                  return true
+                end
+                server.A.HELPFUL[2]=Aura(102,170)
+                Add('p',nil,{showClones=clones});Tick()
+                calls=0
+                for i=1,12 do
+                  if i%2==1 then server.A.HELPFUL[1].applications=i+1 end
+                  Emit('UNIT_AURA','player')
+                  Emit('UNIT_AURA_DELTA','player',{updatedAuraInstanceIDs={101}})
+                  Tick()
+                  assert(First('p').stacks==i+i%2 and Count('p')==1)
+                end
+                measuredCalls=calls
+                if m.mode=='verify' then
+                  assert(attempts==24 and counts.row_same==18 and counts.row_changed==6)
+                  assert(not counts.row_diff and not counts.verify_diff)
+                else assert(attempts==0) end
+                if m.mode=='candidate' then assert(counts.project_cached==6) end
+                server.A.HELPFUL={}
+                Emit('UNIT_AURA','player');Tick()
+                assert(Count('p')==0 and bad==0)
+                """)
+                g=self.lua.globals()
+                result[mode]=(g.updates.p,g.counts.trigger_checks,g.measuredCalls)
+            self.assertEqual(result['verify'][:2],result['baseline'][:2])
+            self.assertEqual(result['candidate'][:2],result['baseline'][:2])
+            self.assertLess(result['candidate'][2],result['baseline'][2])
+
+    def test_matched_quota_precedes_row_copies(self):
+        read=Path.read_text
+        def trace(path,*args,**kwargs):
+            s=read(path,*args,**kwargs)
+            if path.name=='BuffTrigger2.lua':
+                marker='local row = {auras = {}}'
+                self.assertEqual(s.count(marker),1)
+                s=s.replace(marker,'copies=copies+1; '+marker)
+            return s
+        with patch.object(Path,'read_text',trace):
+            self.load('verify')("""
+            for i=2,60 do server.A.HELPFUL[i]=Aura(100+i,1000+i) end
+            Add('p');Tick()
+            local m=MortoizeLabMeter
+            m.matched=true
+            copies=0
+            function m:CanMatch()return copies<8 end
+            function m:Matched(tag,key,a,b)return a()==b()end
+            for i=1,5 do Emit('UNIT_AURA','player');Tick() end
+            assert(copies==8 and counts.row_same==4 and not counts.row_diff)
+            """)
+
+    def test_matched_fault_skip_and_resume(self):
+        self.load('verify')("""
+        Add('p');Tick()
+        local m=MortoizeLabMeter
+        m.matched=true
+        local n=0
+        local function read() Emit('UNIT_AURA','player'); Tick() end
+        function m:Matched() n=n+1;return nil end
+        read();assert(not counts.row_diff and n==1)
+        function m:Matched() n=n+1;error('fault') end
+        server.A.HELPFUL[1].applications=7
+        read();read()
+        assert(First('p').stacks==7 and n==2 and counts.row_diff==1)
+        local new={}
+        for k,v in pairs(m) do new[k]=v end
+        function new:Matched(tag,key,a,b)return a()==b()end
+        MortoizeLabMeter=new;read()
+        assert(counts.row_same==1 and counts.row_diff==1 and First('p').stacks==7)
+        """)
+
+    def test_matched_silent_field_mutation(self):
+        read=Path.read_text
+        def mutate(path,*args,**kwargs):
+            s=read(path,*args,**kwargs)
+            if path.name=='BuffTrigger2.lua':
+                marker='right.row.time = time'
+                self.assertEqual(s.count(marker),1)
+                s=s.replace(marker,'right.row.stacks = 88; '+marker)
+            return s
+        with patch.object(Path,'read_text',mutate):
+            self.load('verify')("""
+            Add('p',nil,{showClones=false});Tick()
+            local m=MortoizeLabMeter
+            m.matched=true
+            function m:Matched(tag,key,a,b) return a()==b() end
+            Emit('UNIT_AURA','player');Tick()
+            assert(counts.row_diff==1 and not counts.row_same and First('p').stacks~=88)
+            """)
+
     def test_orders_alias_multiple_and_errors(self):
         self.load()("""
         Add('p'); Add('t','target'); Tick()
