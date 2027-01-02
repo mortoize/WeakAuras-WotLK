@@ -593,26 +593,45 @@ local function modify(parent, region, parentData, data, first)
 
   region.Anchor = function(self, tick)
     local x, y = self.text_anchorXOffset or 0, self.text_anchorYOffset or 0
-    -- CENTER and INNER_CENTER on the stock bar resolve to the same point.
-    -- Check the real anchor, including external changes and pooled bar reuse.
-    if tick == true and selfPoint == "CENTER" and text.GetNumPoints and text.GetPoint then
+    -- Resolve only stock point anchors. Read the actual relative frame
+    -- every time to catch recycled regions and outside layout changes.
+    if tick == true and text.GetNumPoints and text.GetPoint and Private.point_types[selfPoint] then
       local target
-      if Private.aurabarAnchor and parent.AnchorSubRegion == Private.aurabarAnchor
-        and (data.anchor_point == "CENTER" or data.anchor_point == "INNER_CENTER") then
+      local point = data.anchor_point or "CENTER"
+      if Private.aurabarAnchor and parent.AnchorSubRegion == Private.aurabarAnchor then
         target = parent.bar
-      elseif Private.iconAnchor and parent.AnchorSubRegion == Private.iconAnchor
-        and data.anchor_point == "CENTER" then
-        -- INNER_* and OUTER_* on icons use separate lazily created frames.
+        if point == "INNER_CENTER" then
+          point = "CENTER"
+        elseif not Private.point_types[point] then
+          if point:sub(1, 6) == "INNER_" then
+            point = point:sub(7)
+            if point:find("LEFT", 1, true) then x = x + 2
+            elseif point:find("RIGHT", 1, true) then x = x - 2 end
+            if point:find("TOP", 1, true) then y = y - 2
+            elseif point:find("BOTTOM", 1, true) then y = y + 2 end
+          elseif point:sub(1, 5) == "ICON_" then
+            target, point = parent.icon, point:sub(6)
+          end
+        end
+      elseif Private.iconAnchor and parent.AnchorSubRegion == Private.iconAnchor then
         target = parent.icon
+        if not Private.point_types[point] then
+          -- A missing inner/outer frame must still be created by the original.
+          if point:sub(1, 6) == "INNER_" then
+            target, point = parent.inner, point:sub(7)
+          elseif point:sub(1, 6) == "OUTER_" then
+            target, point = parent.outer, point:sub(7)
+          end
+        end
       end
-      if target and text:GetNumPoints() == 1 then
-        local own, relative, point, dx, dy = text:GetPoint(1)
-        if own == "CENTER" and relative == target and point == "CENTER" and dx == x and dy == y then
+      if target and Private.point_types[point] and text:GetNumPoints() == 1 then
+        local own, relative, actual, dx, dy = text:GetPoint(1)
+        if own == selfPoint and relative == target and actual == point and dx == x and dy == y then
           return true
         end
       end
     end
-    parent:AnchorSubRegion(text, "point", data.anchor_point, selfPoint, x, y)
+    parent:AnchorSubRegion(text, "point", data.anchor_point, selfPoint, self.text_anchorXOffset or 0, self.text_anchorYOffset or 0)
   end
 
   region.SetXOffset = function(self, xOffset)

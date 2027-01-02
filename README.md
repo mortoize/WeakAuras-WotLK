@@ -1,6 +1,6 @@
 # WeakAuras-WotLK
 
-Current candidate **2027.01.02-Mortoize-RC14** covers player Power, auras, cooldowns and frame processing. See [measurement contracts](Development/WRATH_METER.md).
+Current candidate **2027.01.02-Mortoize-RC15** covers player Power, auras, cooldowns and frame processing. See [measurement contracts](Development/WRATH_METER.md).
 
 [Download stable installer](https://github.com/mortoize/WeakAuras-WotLK/releases/download/v2026.12.9/WeakAuras-WotLK-Mortoize-2026.12.9.zip) · [Maintenance release notes](MORTOIZE_RELEASE.md)
 

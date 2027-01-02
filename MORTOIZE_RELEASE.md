@@ -1,4 +1,8 @@
-# WeakAuras-WotLK 2027.01.02-Mortoize-RC14
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC15
+
+Check live icon and bar anchors before repeating layout on text ticks. Reapply positioning after external changes or frame reuse.
+
+## 2027.01.02-Mortoize-RC14
 
 Player Power can reuse the three talent sums for an identical active build
 in LibGroupTalents 57. Live resources, role, class, talent strings and

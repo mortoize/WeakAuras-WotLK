@@ -43,7 +43,7 @@ def prepare(engine, lab=None):
         AnchorSubRegion=Private.aurabarAnchor}
     parent.states[3]=parent.state
     parentData={uid='abc',triggers={{}}}
-    local selfPoint='CENTER'
+    local selfPoint='CENTER'; function setOwn(v) selfPoint=v end
     data={anchor_point='CENTER'}
     region={text_text='%p',everyFrameFormatters={}}
     """+part(sub,'  function region:ConfigureTextUpdate()', '  function region:ConfigureSubscribers()')+
@@ -460,6 +460,34 @@ class Cases:
         assert(writes>=20 and not counts.text_format_reuse)
         """)
 
+    def test_live_anchor_reuse_and_repair(self):
+        prepare(self.engine).execute("""
+        for _,fn in ipairs({Private.iconAnchor, Private.aurabarAnchor}) do
+          parent.AnchorSubRegion=fn
+          parent.inner={};parent.outer={};parent.icon={}
+          for _,k in ipairs({'CENTER','LEFT','RIGHT','TOPLEFT','BOTTOMRIGHT','TOP','BOTTOM','TOPRIGHT','BOTTOMLEFT'}) do
+            Private.point_types[k]=true
+            setOwn(k)
+            for _,prefix in ipairs({'','INNER_',fn==Private.iconAnchor and 'OUTER_' or 'ICON_'}) do
+              data.anchor_point=prefix..k
+              region.text_anchorXOffset=3;region.text_anchorYOffset=-1
+              region:Anchor(false)
+              local expected=text.pt
+              local n=anchors
+              for i=1,60 do assert(region:Anchor(true)) end
+              assert(anchors==n)
+              text.pt={unpack(expected)};text.pt[4]=99
+              region:Anchor(true)
+              assert(anchors==n+1)
+              for i=1,5 do assert(expected[i]==text.pt[i],prefix..k..i..tostring(expected[i]).."/"..tostring(text.pt[i])) end
+              region.text_anchorYOffset=0
+              region:Anchor(true)
+              assert(anchors==n+2)
+            end
+          end
+        end
+        """)
+
     def test_icon_rune_tap_and_death_and_decay_live_target_and_threshold(self):
         prepare(self.engine).execute("""
         parent.AnchorSubRegion=Private.iconAnchor;parent.icon={}
@@ -469,7 +497,7 @@ class Cases:
         text.pt[1]='TOP';step(12.1);assert(anchors==3)
         text.n=2;step(12.1);assert(anchors==4)
         data.anchor_point='INNER_CENTER';parent.inner={}
-        step(12.1);step(12.1);assert(text.pt[2]==parent.inner and anchors==6)
+        step(12.1);step(12.1);assert(text.pt[2]==parent.inner and anchors==5)
         data.anchor_point='CENTER'
         configure('p',3,true)
         local before=counts.text_format_reuse
@@ -477,7 +505,7 @@ class Cases:
         step(2.999);assert(text.live=='3.0')
         step(2.91);assert(text.live=='2.9')
         step(.01);step(0);step(-1)
-        assert(counts.text_format_reuse==before+2 and anchors==7)
+        assert(counts.text_format_reuse==before+2 and anchors==6)
         """)
 
     def test_ceil_and_trigger_qualified_state_transitions(self):
@@ -533,12 +561,12 @@ class Cases:
         data.anchor_point='INNER_CENTER';step(9);assert(anchors==3)
         parent.bar={};step(9);assert(anchors==4 and text.pt[2]==parent.bar)
         text.n=2;step(9);assert(anchors==5)
-        data.anchor_point='RIGHT';step(9);step(9);assert(anchors==7)
-        text.GetPoint=nil;data.anchor_point='CENTER';step(9);step(9);assert(anchors==9)
+        data.anchor_point='RIGHT';step(9);step(9);assert(anchors==6 and text.pt[3]=="RIGHT")
+        text.GetPoint=nil;data.anchor_point='CENTER';step(9);step(9);assert(anchors==8)
         local old=parent.AnchorSubRegion
         parent.AnchorSubRegion=function(...)return old(...)end
         text.GetPoint=function(self)return unpack(self.pt)end
-        step(9);step(9);assert(anchors==11)
+        step(9);step(9);assert(anchors==10)
         """)
 
     def test_sampling_balanced_and_fault_isolation(self):
