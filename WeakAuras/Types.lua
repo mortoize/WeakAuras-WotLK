@@ -306,6 +306,10 @@ local simpleFormatters = {
 ---@field AddOptions fun(symbol: string, hidden: boolean, addOption: optionAdder, get: optionGetter)
 ---@field CreateFormatter fun(symbol: string, get: optionGetter, withoutColor: boolean, data: table): formatter?, boolean?
 
+-- A weak identity set allows SubText to recognize the built-in whole-second
+-- formatter. Never cache by display name, config strings or formatted output.
+Private.wholeSecondProgressFormatters = setmetatable({}, {__mode = "k"})
+
 ---@type table<string, FormatType>
 Private.format_types = {
   none = {
@@ -511,12 +515,17 @@ Private.format_types = {
         -- Special case %p and %t. Since due to how the formatting
         -- work previously, the time formatter only formats %p and %t
         -- if the progress type is timed!
-        return function(value, state, trigger)
+        local function progress(value, state, trigger)
           if not state or state.progressType ~= "timed" then
             return value
           end
           return formatter(value, state, trigger)
-        end, next(timePointProperty) ~= nil
+        end
+        local timePoint = next(timePointProperty) ~= nil
+        if symbol == "p" and format == 0 and threshold == 0 and not timePoint then
+          Private.wholeSecondProgressFormatters[progress] = true
+        end
+        return progress, timePoint
       else
         return formatter, next(timePointProperty) ~= nil
       end

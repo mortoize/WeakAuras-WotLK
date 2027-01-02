@@ -146,6 +146,15 @@ local function onRelease(subRegion)
   subRegion:Hide()
 end
 
+local function phaseStart(m, uid, key)
+  local ok, token = pcall(rawget(m, "PhaseStart"), m, uid, key)
+  if ok then return token end
+end
+
+local function phaseFinish(m, token)
+  if token ~= nil then pcall(rawget(m, "PhaseFinish"), m, token) end
+end
+
 local function modify(parent, region, parentData, data, first)
   region:SetParent(parent)
   local text = region.text;
@@ -271,23 +280,60 @@ local function modify(parent, region, parentData, data, first)
   function region:ConfigureTextUpdate()
     local UpdateText
     if region.text_text and Private.ContainsAnyPlaceHolders(region.text_text) then
-      local lastValue
+      local lastValue, lastSecond, lastFormatted
+      local progress = region.text_text == "%p" and self.subTextFormatters and self.subTextFormatters.p
+      local whole = progress and Private.wholeSecondProgressFormatters
+        and Private.wholeSecondProgressFormatters[progress]
+      local replace = Private.ReplacePlaceHolders
       UpdateText = function(frameTick)
+        local tick = frameTick == true
+        local m = tick and Private.LabProfileMeter and Private.LabProfileMeter()
+        local phase = m and rawget(m, "phaseSample") == true and type(parentData.uid) == "string"
+          and type(rawget(m, "PhaseStart")) == "function" and type(rawget(m, "PhaseFinish")) == "function"
+        local token = phase and phaseStart(m, parentData.uid, "format")
         local textStr = region.text_text or ""
-        textStr = Private.ReplacePlaceHolders(textStr, parent, nil, false, self.subTextFormatters)
-
-        if text:GetFont() then
-          local value = WeakAuras.ReplaceRaidMarkerSymbols(textStr)
-          -- Compare the live font string only on ticks. Initial layout,
-          -- font/justification changes and regular Update still force a write.
-          local reuse = frameTick == true and value == lastValue and type(value) == "string"
-            and text.GetText and text:GetText() == value
-          if not reuse then text:SetText(value) end
+        local state = parent.state
+        local reused = false
+        if tick and whole and textStr == "%p" and self.subTextFormatters.p == progress
+          and Private.ReplacePlaceHolders == replace and state and state.show ~= false
+          and state.progressType == "timed" and not state.p then
+          -- Always query the actual progress getter. Pause, refresh, speed,
+          -- expiry and trigger switches must affect this very tick.
+          local value = Private.dynamic_texts.p.get(state)
+          local second = type(value) == "number" and value > 0 and value <= 60 and math.floor(value)
+          if second and second == lastSecond then
+            textStr, reused = lastFormatted, true
+          else
+            textStr = progress(value, state, state.triggernum)
+            lastSecond, lastFormatted = second, textStr
+          end
+        else
+          textStr = Private.ReplacePlaceHolders(textStr, parent, nil, false, self.subTextFormatters)
+          lastSecond = nil
+        end
+        local font = text:GetFont()
+        local value = font and WeakAuras.ReplaceRaidMarkerSymbols(textStr)
+        if phase then phaseFinish(m, token) end
+        if reused and m then Private.LabCount(m, "text_format_reuse") end
+        if font then
+          local reuse = tick and value == lastValue and type(value) == "string" and text.GetText
+          if reuse then
+            if phase then token = phaseStart(m, parentData.uid, "get") end
+            reuse = text:GetText() == value
+            if phase then phaseFinish(m, token) end
+          end
+          if not reuse then
+            if phase then token = phaseStart(m, parentData.uid, "set") end
+            text:SetText(value)
+            if phase then phaseFinish(m, token) end
+          end
           lastValue = value
-          local m = frameTick == true and Private.LabProfileMeter and Private.LabProfileMeter()
           if m then Private.LabCount(m, reuse and "text_reuse" or "text_write") end
         end
-        region:Anchor()
+        if phase then token = phaseStart(m, parentData.uid, "anchor") end
+        local anchored = region:Anchor(tick)
+        if phase then phaseFinish(m, token) end
+        if m and anchored then Private.LabCount(m, "text_anchor_reuse") end
       end
     end
 
@@ -429,9 +475,20 @@ local function modify(parent, region, parentData, data, first)
   region.text_anchorXOffset = data.text_anchorXOffset
   region.text_anchorYOffset = data.text_anchorYOffset
 
-  region.Anchor = function(self)
-    parent:AnchorSubRegion(text, "point", data.anchor_point, selfPoint,
-                            self.text_anchorXOffset or 0, self.text_anchorYOffset or 0)
+  region.Anchor = function(self, tick)
+    local x, y = self.text_anchorXOffset or 0, self.text_anchorYOffset or 0
+    -- CENTER and INNER_CENTER on the stock bar resolve to the same point.
+    -- Check the real anchor, including external changes and pooled bar reuse.
+    if tick == true and selfPoint == "CENTER" and parent.bar and Private.aurabarAnchor
+      and parent.AnchorSubRegion == Private.aurabarAnchor
+      and (data.anchor_point == "CENTER" or data.anchor_point == "INNER_CENTER")
+      and text.GetNumPoints and text.GetPoint and text:GetNumPoints() == 1 then
+      local own, relative, point, dx, dy = text:GetPoint(1)
+      if own == "CENTER" and relative == parent.bar and point == "CENTER" and dx == x and dy == y then
+        return true
+      end
+    end
+    parent:AnchorSubRegion(text, "point", data.anchor_point, selfPoint, x, y)
   end
 
   region.SetXOffset = function(self, xOffset)

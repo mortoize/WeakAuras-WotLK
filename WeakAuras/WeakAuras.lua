@@ -6285,8 +6285,9 @@ do
   ---@return string name
   ---@return string realm
   function WeakAuras.UnitNameWithRealm(unit)
-    ownRealm = ownRealm or select(2, UnitName("player"))
+    if not ownRealm and unit ~= "player" then ownRealm = select(2, UnitName("player")) end
     local name, realm = UnitName(unit)
+    if unit == "player" and not ownRealm then ownRealm = realm end
     return name or "", realm or ownRealm or ""
   end
 

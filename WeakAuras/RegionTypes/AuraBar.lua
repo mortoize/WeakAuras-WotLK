@@ -1165,6 +1165,9 @@ local funcs = {
   end
 }
 
+-- SubText checks this exact method before reusing a simple bar anchor.
+Private.aurabarAnchor = funcs.AnchorSubRegion
+
 -- Called when first creating a new region/display
 local function create(parent)
   -- Create overall region (containing everything else)

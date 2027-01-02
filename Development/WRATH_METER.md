@@ -201,6 +201,26 @@ trigger error context on failure and avoids preparing handlers for absent
 activation functions. Malformed custom state and ignored party units
 close the profile sample before returning.
 
+## RC6 tick costs
+
+SubText can reuse formatted output only for the built-in plain %p whole-second
+timed formatter with threshold zero, legacy rounding and no timepoint conversion.
+The real progress getter runs every tick. Only positive values through 60
+seconds with an unchanged integer part can hit. Paused states use the live
+remaining value. Explicit p values, static progress, hidden states, replaced
+formatters, fractional precision and numbered symbols retain normal formatting.
+text_format_reuse counts those hits. text_anchor_reuse requires the exact
+built-in aura bar point method and a verified single CENTER anchor to the
+current bar with matching offsets. Other anchors keep their regular path.
+
+Optional PhaseStart and PhaseFinish calls run only on sampled profile frames.
+format covers text expansion, font presence and raid markers. get times an
+actual live text comparison, set an actual write and anchor the validation
+or repair. power and range cover protected generated trigger calls. cost
+covers the Power overlay including its reuse decision. It does not time the
+spell cost getter. Phase times overlap the surrounding tick and trigger
+samples. Their sum cannot represent full frame cost.
+
 ## Reproduction
 
 Run python -B Development/mortoize_release.py ci. The source and installer

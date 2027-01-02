@@ -1,3 +1,13 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC6
+
+SubText reuses exact whole-second countdown output and checks live center
+anchors on standard aura bars. Timer values and hitbox bounds are still
+read on every eligible tick. Power skips redundant queries for fixed types
+and the player name helper avoids a duplicate read. Native distance identity
+checks use scalar values. Lua Lab can sample seven individual phases.
+No saved display changes or imports are required for these engine updates.
+In-game performance remains to be measured.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize-RC5
 
 Complete legacy combat-log callbacks now pass directly to interested triggers.
