@@ -653,8 +653,40 @@ local function ignoreErrorHandler()
 
 end
 
+-- Explicit profile sessions only. Resolve the saved UID at invocation time
+-- so renamed displays and delayed triggers never depend on an ID cache.
+function Private.LabProfileMeter()
+  local m = Private.GetLabMeter and Private.GetLabMeter()
+  if m and rawget(m, "profile") == true and rawget(m, "mode") == "baseline" then
+    return m
+  end
+end
+
+function Private.LabAuraStart(m, id, kind, triggernum)
+  local start = rawget(m, "AuraStart")
+  if type(start) ~= "function" or type(rawget(m, "AuraFinish")) ~= "function" then return end
+  local found, display = pcall(WeakAuras.GetData, id)
+  local uid = found and type(display) == "table" and rawget(display, "uid")
+  if type(uid) ~= "string" or uid == "" then return end
+  local ok, token = pcall(start, m, uid, kind, type(triggernum) == "number" and triggernum or nil)
+  if ok then return token end
+end
+
+function Private.LabAuraFinish(m, token)
+  if token ~= nil then pcall(rawget(m, "AuraFinish"), m, token) end
+end
+
 local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2, ...)
   local optionsEvent = event == "OPTIONS";
+  local meter = not optionsEvent and Private.LabProfileMeter()
+  local sample
+  if meter then
+    local custom = type(data.trigger) == "table" and rawget(data.trigger, "type") == "custom"
+    local kind = custom and "custom" or "trigger"
+    if event == "FRAME_UPDATE" then kind = custom and "custom_frame" or "trigger_frame"
+    elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then kind = custom and "custom_cleu" or "trigger_cleu" end
+    sample = Private.LabAuraStart(meter, id, kind, triggernum)
+  end
   local errorHandler = (optionsEvent and data.ignoreOptionsEventErrors) and ignoreErrorHandler or Private.GetErrorHandlerId(id, L["Trigger %s"]:format(triggernum))
   local updateTriggerState = false;
 
@@ -871,6 +903,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
     -- if this trigger's updates are requested to be sent into one of the Aura's custom triggers
     Private.AddToWatchedTriggerDelay(id, triggernum)
   end
+  if meter then Private.LabAuraFinish(meter, sample) end
   return updateTriggerState;
 end
 
@@ -953,6 +986,8 @@ end
 ---@param unit UnitToken
 ---@param ... any
 function Private.ScanUnitEvents(event, unit, ...)
+  local meter = Private.LabProfileMeter()
+  local sample = meter and Private.LabStart(meter, "unit_dispatch")
   Private.StartProfileSystem("generictrigger " .. event .. " " .. unit)
   local unit_list = loaded_unit_events[unit]
   local inRaid = IsInRaid()
@@ -990,6 +1025,7 @@ function Private.ScanUnitEvents(event, unit, ...)
     end
   end
   Private.StopProfileSystem("generictrigger " .. event .. " " .. unit)
+  if meter then Private.LabFinish(meter, "unit_dispatch", sample) end
 end
 
 function WeakAuras.ScanUnitEvents(event, unit, ...)
@@ -1015,6 +1051,9 @@ end
 ---@param arg2? any
 ---@param ... any
 function Private.ScanEventsInternal(event_list, event, arg1, arg2, ... )
+  local meter = event ~= "COMBAT_LOG_EVENT_UNFILTERED" and Private.LabProfileMeter()
+  local key = meter and (event == "FRAME_UPDATE" and "frame_dispatch" or "event_dispatch")
+  local sample = meter and Private.LabStart(meter, key)
   for id, triggers in pairs(event_list) do
     Private.StartProfileAura(id);
     Private.ActivateAuraEnvironment(id);
@@ -1045,6 +1084,7 @@ function Private.ScanEventsInternal(event_list, event, arg1, arg2, ... )
     Private.StopProfileAura(id);
     Private.ActivateAuraEnvironment(nil);
   end
+  if meter then Private.LabFinish(meter, key, sample) end
 end
 
 function WeakAuras.ScanEventsInternal(event_list, event, arg1, arg2, ... )
@@ -1315,7 +1355,10 @@ end
 -- trailing nils without allocating an event table or capturing a per-hit closure.
 function Private.ScanMeasuredCLEU(m, started, event, ...)
   Private.LabFinish(m, "cleu_adapter", started)
+  local profile = rawget(m, "profile") == true and rawget(m, "mode") == "baseline"
+  local sample = profile and Private.LabStart(m, "cleu_dispatch")
   Private.ScanEvents(event, ...)
+  if profile then Private.LabFinish(m, "cleu_dispatch", sample) end
 end
 
 function HandleUnitEvent(frame, event, unit, ...)

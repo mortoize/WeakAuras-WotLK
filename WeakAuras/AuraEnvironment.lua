@@ -460,7 +460,10 @@ function Private.ActivateAuraEnvironment(id, cloneId, state, states, onlyConfig)
       if(actions and actions.do_custom and actions.custom) then
         local func = Private.customActionsFunctions[id]["init"]
         if func then
+          local meter = Private.LabProfileMeter and Private.LabProfileMeter()
+          local sample = meter and Private.LabAuraStart(meter, id, "action")
           xpcall(func, Private.GetErrorHandlerId(id, "init"))
+          if meter then Private.LabAuraFinish(meter, sample) end
         end
       end
     end

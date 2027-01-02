@@ -676,7 +676,10 @@ end
 local function Tick(self)
   Private.StartProfileAura(self.id)
   self.values.customTextUpdated = false
+  local meter = Private.LabProfileMeter and Private.LabProfileMeter()
+  local sample = meter and Private.LabAuraStart(meter, self.id, "tick")
   self.subRegionEvents:Notify("FrameTick")
+  if meter then Private.LabAuraFinish(meter, sample) end
   Private.StopProfileAura(self.id)
 end
 

@@ -1,3 +1,11 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC4
+
+Explicit Lua Lab profile sessions distinguish custom and built-in trigger work,
+frame updates, combat log dispatch, custom text, actions and region ticks.
+Two isolated comparisons measure player aura updates and the native combat
+log getter. Live decisions stay on the original baseline. No display imports
+or profile settings are required. Offline checks do not establish native timings.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize-RC3
 
 Lua Lab can time the original and candidate row update on two private copies

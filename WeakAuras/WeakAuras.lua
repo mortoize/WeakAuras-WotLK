@@ -1932,7 +1932,10 @@ local function UnloadAll()
     local func = Private.customActionsFunctions[id] and Private.customActionsFunctions[id]["unload"]
     if func then
       Private.ActivateAuraEnvironment(id)
+      local meter = Private.LabProfileMeter and Private.LabProfileMeter()
+      local sample = meter and Private.LabAuraStart(meter, id, "action")
       xpcall(func, Private.GetErrorHandlerId(id, "onUnload"))
+      if meter then Private.LabAuraFinish(meter, sample) end
       Private.ActivateAuraEnvironment(nil)
     end
   end
@@ -1990,7 +1993,10 @@ function Private.LoadDisplays(toLoad, ...)
     local func = Private.customActionsFunctions[id] and Private.customActionsFunctions[id]["load"]
     if func then
       Private.ActivateAuraEnvironment(id)
+      local meter = Private.LabProfileMeter and Private.LabProfileMeter()
+      local sample = meter and Private.LabAuraStart(meter, id, "action")
       xpcall(func, Private.GetErrorHandlerId(id, "onLoad"))
+      if meter then Private.LabAuraFinish(meter, sample) end
       Private.ActivateAuraEnvironment(nil)
     end
   end
@@ -2001,7 +2007,10 @@ function Private.UnloadDisplays(toUnload, ...)
     local func = Private.customActionsFunctions[id] and Private.customActionsFunctions[id]["unload"]
     if func then
       Private.ActivateAuraEnvironment(id)
+      local meter = Private.LabProfileMeter and Private.LabProfileMeter()
+      local sample = meter and Private.LabAuraStart(meter, id, "action")
       xpcall(func, Private.GetErrorHandlerId(id, "onUnload"))
+      if meter then Private.LabAuraFinish(meter, sample) end
       Private.ActivateAuraEnvironment(nil)
     end
   end
@@ -3849,7 +3858,10 @@ function Private.PerformActions(data, when, region)
     local func = Private.customActionsFunctions[data.id][when]
     if func then
       Private.ActivateAuraEnvironment(region.id, region.cloneId, region.state, region.states);
+      local meter = Private.LabProfileMeter and Private.LabProfileMeter()
+      local sample = meter and Private.LabAuraStart(meter, data.id, "action")
       xpcall(func, Private.GetErrorHandlerId(data.id, L["Custom Action"]));
+      if meter then Private.LabAuraFinish(meter, sample) end
       Private.ActivateAuraEnvironment(nil);
     end
   end
@@ -4967,6 +4979,8 @@ function Private.UpdatedTriggerState(id)
     return;
   end
 
+  local meter = Private.LabProfileMeter and Private.LabProfileMeter()
+  local sample = meter and Private.LabStart(meter, "state_update")
   -- Still support setting show to false
   for triggernum = 1, triggerState[id].numTriggers do
     if triggerState[id][triggernum] then
@@ -5070,6 +5084,7 @@ function Private.UpdatedTriggerState(id)
 
   -- once updatedTriggerStates is complete, and empty states removed, etc., then check for queued watched triggers update
   Private.SendDelayedWatchedTriggers()
+  if meter then Private.LabFinish(meter, "state_update", sample) end
 end
 
 function Private.RunCustomTextFunc(region, customFunc)
@@ -5100,7 +5115,10 @@ function Private.RunCustomTextFunc(region, customFunc)
     end
   end
 
+  local meter = Private.LabProfileMeter and Private.LabProfileMeter()
+  local sample = meter and Private.LabAuraStart(meter, region.id, "text")
   local custom = {pcall(customFunc, expirationTime or math.huge, duration or 0, progress, dur, name, icon, stacks)}
+  if meter then Private.LabAuraFinish(meter, sample) end
   if not custom[1] then
     Private.GetErrorHandlerId(region.id, L["Custom Text Function"])(custom[2])
     custom = {}

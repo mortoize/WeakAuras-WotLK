@@ -4,9 +4,10 @@ Load order is WrathClassicAPI.lua, BuffTrigger2.lua, GenericTrigger.lua. No adde
 event listener, timer, saved setting or global replacement. The fork reads
 MortoizeLabMeter during active Lua Lab v1 sessions. Missing, incomplete or
 invalid observers do not enable the experiment. Observer calls use pcall.
-The meter receives fixed keys, amounts, timing tokens and, in matched mode,
-two synchronous computations that return booleans. No source
-names, identifiers, positions, aura content or event arguments are exported.
+The meter receives fixed keys, amounts, timing tokens and synchronous
+computations that return booleans. With explicit profiling it also receives
+the saved display UID and an optional trigger number in memory. No display
+name, game GUID, unit name, position or event argument is reported.
 
 ## Scopes and counters
 
@@ -135,6 +136,39 @@ once. row_same and row_changed count matched rows by the updater result.
 row_diff includes faults and differences in booleans, row fields or reverse
 links. It stops this entry's matched measurements in the current session.
 A controlled field mutation tests the case where both booleans still agree.
+
+## Explicit per-display sessions
+
+Only a baseline session with profile enabled can start per-display samples.
+The optional AuraStart and AuraFinish calls receive the current saved display
+UID, a fixed category, an optional numeric trigger number and an opaque token.
+Missing UIDs are skipped. The Lab owns the temporary local UID mapping and
+nesting. No profiling hook, persistent index or display change is installed.
+
+- custom and trigger measure a generic custom or built-in RunTriggerFunc call
+  including state computation, untrigger checks and watcher queuing. The
+  custom_frame and trigger_frame variants include only actual FRAME_UPDATE
+  executions after throttling. custom_cleu and trigger_cleu identify actual
+  combat-log executions. Delayed callbacks count when executed. OPTIONS is
+  excluded. Aura2 scans and third-party frame scripts are outside this scope.
+- text times the custom text call after progress values are prepared. action
+  covers custom init, load, unload, start and finish callbacks. tick wraps
+  FrameTick subregion notification and can contain nested text work.
+- event_dispatch and frame_dispatch wrap the generic interested display loop.
+  unit_dispatch includes the unit event lookup. cleu_dispatch starts after
+  normalization and covers the normal ScanEvents call. state_update covers
+  UpdatedTriggerState for loaded displays, including applying visible changes
+  and sending watched triggers. These scopes overlap and cannot be summed.
+- row_fast compares private copies using the original updater and a version
+  that reuses sampled player facts and binding GUID. fast_same and fast_changed
+  count agreements by update result. fast_diff includes failed comparisons.
+  Per-pass setup and copying are outside the paired timing.
+- cleu_direct compares copying the supplied arguments against a separate
+  protected native getter and 11-to-8 header conversion. direct_ok,
+  direct_diff, direct_missing and direct_error give diagnostic context.
+  This extra getter is observer work inside adapter timing. It never delivers
+  a second event to the trigger engine. Neither comparison enables a live
+  optimization or establishes a raid performance gain.
 
 ## Reproduction
 
