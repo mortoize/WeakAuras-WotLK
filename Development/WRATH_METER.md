@@ -332,3 +332,22 @@ Both groups use the same event scheduling and idle label changes.
 A stock %p label can sleep after a confirmed empty ready spell, DK rune or
 target no-match sentinel. The bound trigger must agree with the active
 source. Update, sibling labels and custom text remain independent.
+
+## RC13
+
+positionDetail counts real target-related UnitPosition attempts in
+pos_direction and pos_display. Within a synchronous FRAME_UPDATE dispatch,
+pos_forward means direction then validated display, pos_reverse the
+opposite order. Counts refer to successful matches, not all calls.
+pos_seed counts scoped fresh native target display reads. pos_hit counts
+ordinary target display cache hits. pos_changed counts coordinate or map
+mismatches requiring fresh validation. Neither time nor GUID alone confirms
+the pose. The normal display-only TTL remains below 100 ms. Direction
+always reads the current positions and facing. Hitbox checks stay separate.
+A second dispatch retires the first raw pair. On an unhandled frame error
+the protected dispatch retires the scope before propagating the error.
+
+controller24 enables the revision 24 route counters, including controller_v24
+and the existing controller_idle subset. Earlier meters do not receive
+unknown keys. Power and Range remain on the existing alternating experiment.
+The position safeguards apply in both groups.

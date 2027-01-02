@@ -474,11 +474,13 @@ end
 
 -- Subsamples are independent from the surrounding aura scope. Keep tokens
 -- on the invocation stack so nested callbacks cannot change their owner.
-local function startTriggerPhase(m, id, key)
+local function startTriggerPhase(m, id, key, uid)
   local start = rawget(m, "PhaseStart")
   if type(start) ~= "function" or type(rawget(m, "PhaseFinish")) ~= "function" then return end
-  local found, display = pcall(WeakAuras.GetData, id)
-  local uid = found and type(display) == "table" and rawget(display, "uid")
+  if not uid then
+    local found, display = pcall(WeakAuras.GetData, id)
+    uid = found and type(display) == "table" and rawget(display, "uid")
+  end
   if type(uid) ~= "string" or uid == "" then return end
   local ok, token = pcall(start, m, uid, key)
   if ok then return token end
@@ -488,15 +490,15 @@ local function finishTriggerPhase(m, token)
   pcall(rawget(m, "PhaseFinish"), m, token)
 end
 
-local function RunOverlayFuncs(event, state, id, errorHandler)
+local function RunOverlayFuncs(event, state, id, errorHandler, quiet, meter, uid)
   -- Only the built-in Power overlay is a pure projection of state.cost.
   -- Revalidate the actual output, including false for an absent cost.
   local costMeter, costPhase
-  if event.powerCostOverlay and event.overlayFuncs[1] == event.powerCostOverlay
-    and not event.overlayFuncs[2] then
-    costMeter = Private.LabProfileMeter()
+  if quiet or (event.powerCostOverlay and event.overlayFuncs[1] == event.powerCostOverlay
+    and not event.overlayFuncs[2]) then
+    if quiet then costMeter = meter else costMeter = Private.LabProfileMeter() end
     if costMeter and rawget(costMeter, "phaseSample") == true then
-      costPhase = startTriggerPhase(costMeter, id, "cost")
+      costPhase = startTriggerPhase(costMeter, id, "cost", uid)
     end
     local previous = state.additionalProgress and state.additionalProgress[1]
     if previous and previous.direction == "back"
@@ -712,7 +714,7 @@ function Private.LabAuraStart(m, id, kind, triggernum)
   local uid = found and type(display) == "table" and rawget(display, "uid")
   if type(uid) ~= "string" or uid == "" then return end
   local ok, token = pcall(start, m, uid, kind, type(triggernum) == "number" and triggernum or nil)
-  if ok then return token end
+  if ok then return token, uid end
 end
 
 function Private.LabAuraFinish(m, token)
@@ -728,13 +730,13 @@ end
 -- A generated trigger has already evaluated every live field and filter.
 -- Skip the empty activation only when no duration/property callback can run.
 -- A cost overlay still needs its live output checked, including repair.
-local function quietProjection(data, state, meter, id)
+local function quietProjection(data, state, meter, id, uid)
   if state.changed or data.duration or data.durationFunc
     or data.nameFunc or data.iconFunc or data.textureFunc or data.stacksFunc then return false end
   if data.overlayFuncs then
     if not data.powerCostOverlay or data.overlayFuncs[1] ~= data.powerCostOverlay
       or data.overlayFuncs[2] then return false end
-    RunOverlayFuncs(data, state, id)
+    RunOverlayFuncs(data, state, id, nil, true, meter, uid)
   end
   state.changed = state.changed or false
   if meter and rawget(meter, "loopMetrics") == true then Private.LabCount(meter, data.frameProjection) end
@@ -744,7 +746,7 @@ end
 local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2, ...)
   local optionsEvent = event == "OPTIONS";
   local meter = not optionsEvent and Private.LabProfileMeter()
-  local sample, phaseKey
+  local sample, phaseKey, profileUID
   if meter then
     local custom = type(data.trigger) == "table" and rawget(data.trigger, "type") == "custom"
     local kind = custom and "custom" or "trigger"
@@ -758,7 +760,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
       if data.trigger.event == "Power" then phaseKey = "power"
       elseif data.trigger.event == "Range Check" then phaseKey = "range" end
     end
-    sample = Private.LabAuraStart(meter, id, kind, triggernum)
+    sample, profileUID = Private.LabAuraStart(meter, id, kind, triggernum)
   end
   local updateTriggerState = false;
 
@@ -820,12 +822,12 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
         untriggerCheck = true;
       end
     elseif (data.statesParameter == "unit") then
-      if event == "FRAME_UPDATE" and not Private.multiUnitUnits[data.trigger.unit] then
-        arg1 = data.trigger.unit
-      end
+      local unit = data.trigger.unit
+      local multi = Private.multiUnitUnits[unit]
+      if event == "FRAME_UPDATE" and not multi then arg1 = unit end
       if arg1 then
-        if Private.multiUnitUnits[data.trigger.unit] then
-          if data.trigger.unit == "group" and IsInRaid() and Private.multiUnitUnits.party[arg1] then
+        if multi then
+          if unit == "group" and IsInRaid() and Private.multiUnitUnits.party[arg1] then
             if meter then Private.LabAuraFinish(meter, sample) end
             return
           end
@@ -833,12 +835,12 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
           unitForUnitTrigger = arg1
           cloneIdForUnitTrigger = arg1
         else
-          unitForUnitTrigger = data.trigger.unit
+          unitForUnitTrigger = unit
           cloneIdForUnitTrigger = ""
         end
         local state = allStates[cloneIdForUnitTrigger] or {}
         local ok, returnValue
-        local phase = phaseKey and startTriggerPhase(meter, id, phaseKey)
+        local phase = phaseKey and startTriggerPhase(meter, id, phaseKey, profileUID)
         if data.counter then
           ok, returnValue = pcall(data.triggerFunc, state, data.counter, event, unitForUnitTrigger, arg1, arg2, ...);
         else
@@ -855,7 +857,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
             state.changed = true
             updateTriggerState = true
           end
-          if data.frameProjection and event == "FRAME_UPDATE" and quietProjection(data, state, meter, id) then
+          if data.frameProjection and event == "FRAME_UPDATE" and quietProjection(data, state, meter, id, profileUID) then
             updateTriggerState = state.changed
           elseif Private.ActivateEvent(id, triggernum, data, state) then
             updateTriggerState = true
@@ -867,7 +869,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
     elseif (data.statesParameter == "one") then
       local state = allStates[""] or {}
       local ok, returnValue
-      local phase = phaseKey and startTriggerPhase(meter, id, phaseKey)
+      local phase = phaseKey and startTriggerPhase(meter, id, phaseKey, profileUID)
       if data.counter then
         ok, returnValue = pcall(data.triggerFunc, state, data.counter, event, arg1, arg2, ...);
       else
@@ -886,7 +888,7 @@ local function RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2
         end
 
         local errorHandler = (optionsEvent and data.ignoreOptionsEventErrors) and ignoreErrorHandler or nil
-        if data.frameProjection and event == "FRAME_UPDATE" and quietProjection(data, state, meter, id) then
+        if data.frameProjection and event == "FRAME_UPDATE" and quietProjection(data, state, meter, id, profileUID) then
           updateTriggerState = state.changed
         elseif Private.ActivateEvent(id, triggernum, data, state, errorHandler) then
           updateTriggerState = true;
@@ -1127,6 +1129,37 @@ local function checkOnUpdateThrottle(data)
   return true
 end
 
+local function dispatchTriggers(frame, event_list, event, arg1, arg2, ...)
+  for id, triggers in pairs(event_list) do
+    -- Defer environment setup until the first due trigger. A throttled
+    -- sibling must not suppress the rest of the display's triggers.
+    local active, updateTriggerState = false, false
+    for triggernum, data in pairs(triggers) do
+      if not frame or not data.onUpdateThrottle or checkOnUpdateThrottle(data) then
+        if not active then
+          Private.StartProfileAura(id)
+          Private.ActivateAuraEnvironment(id)
+          active = true
+        end
+        local delay = frame and 0 or GenericTrigger.GetDelay(data)
+        if delay == 0 then
+          local allStates = WeakAuras.GetTriggerStateForTrigger(id, triggernum)
+          if RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2, ...) then
+            updateTriggerState = true
+          end
+        else
+          Private.RunTriggerFuncWithDelay(delay, id, triggernum, data, event, arg1, arg2, ...)
+        end
+      end
+    end
+    if updateTriggerState then Private.UpdatedTriggerState(id) end
+    if active then
+      Private.StopProfileAura(id)
+      Private.ActivateAuraEnvironment(nil)
+    end
+  end
+end
+
 ---@private
 ---@param event_list table<string>
 ---@param event string
@@ -1135,37 +1168,22 @@ end
 ---@param ... any
 function Private.ScanEventsInternal(event_list, event, arg1, arg2, ... )
   local meter = event ~= "COMBAT_LOG_EVENT_UNFILTERED" and Private.LabProfileMeter()
-  local key = meter and (event == "FRAME_UPDATE" and "frame_dispatch" or "event_dispatch")
+  local frame = event == "FRAME_UPDATE"
+  local key = meter and (frame and "frame_dispatch" or "event_dispatch")
   local sample = meter and Private.LabStart(meter, key)
-  for id, triggers in pairs(event_list) do
-    Private.StartProfileAura(id);
-    Private.ActivateAuraEnvironment(id);
-    local updateTriggerState = false;
-    for triggernum, data in pairs(triggers) do
-      if event == "FRAME_UPDATE" then
-        if not data.onUpdateThrottle or checkOnUpdateThrottle(data) then
-          local allStates = WeakAuras.GetTriggerStateForTrigger(id, triggernum);
-          if (RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2, ...)) then
-            updateTriggerState = true
-          end
-        end
-      else
-        local delay = GenericTrigger.GetDelay(data)
-        if delay == 0 then
-          local allStates = WeakAuras.GetTriggerStateForTrigger(id, triggernum);
-          if (RunTriggerFunc(allStates, data, id, triggernum, event, arg1, arg2, ...)) then
-            updateTriggerState = true
-          end
-        else
-          Private.RunTriggerFuncWithDelay(delay, id, triggernum, data, event, arg1, arg2, ...)
-        end
-      end
+  local endFrame = frame and Private.StartWrathPositionFrame and Private.EndWrathPositionFrame
+  if endFrame then
+    -- A failing host callback must not leak direction/display samples into
+    -- unrelated work. Retire the frame before propagating the same error.
+    Private.StartWrathPositionFrame()
+    local ok, err = pcall(dispatchTriggers, frame, event_list, event, arg1, arg2, ...)
+    endFrame()
+    if not ok then
+      if meter then Private.LabFinish(meter, key, sample) end
+      error(err, 0)
     end
-    if (updateTriggerState) then
-      Private.UpdatedTriggerState(id);
-    end
-    Private.StopProfileAura(id);
-    Private.ActivateAuraEnvironment(nil);
+  else
+    dispatchTriggers(frame, event_list, event, arg1, arg2, ...)
   end
   if meter then Private.LabFinish(meter, key, sample) end
 end

@@ -1,3 +1,16 @@
+# WeakAuras-WotLK 2027.01.02-Mortoize-RC13
+
+Direction and display distance now validate the same player and target
+positions in either order during frame dispatch. Each stable cold pair uses
+six live position reads. Direction-first adds two checks to catch movement
+within the same clock tick. Display-first avoids duplicate identity work.
+Hitbox checks, facing, and classic fallback remain live.
+
+Throttled frame triggers can defer environment activation. Quiet Power
+overlays keep their output checks while sharing profiling context. Lua Lab
+can observe both call orders and Controller 24, 23 and 22. Timings and raid
+behavior still require in-game measurement.
+
 # WeakAuras-WotLK 2027.01.02-Mortoize-RC12
 
 Range Check clears cached target geometry when both bounds are missing and

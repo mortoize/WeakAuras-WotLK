@@ -20,15 +20,16 @@ local controllerReasons = {
   expired=true, turn=true, combat=true, position=true, state=true,
 }
 function WeakAuras.WrathControllerProbe(route, cause, revision)
-  if (revision ~= 22 and revision ~= 23) or (route ~= "fast" and route ~= "refresh" and route ~= "broadcast") then return end
+  if (revision ~= 22 and revision ~= 23 and revision ~= 24) or (route ~= "fast" and route ~= "refresh" and route ~= "broadcast") then return end
   local m = rawget(_G, "MortoizeLabMeter")
   if type(m) ~= "table" or rawget(m, "controllerDetail") ~= true or Private.GetLabMeter() ~= m then return end
   if revision == 23 and rawget(m, "controllerIdle") ~= true then return end
+  if revision == 24 and rawget(m, "controller24") ~= true then return end
   Private.LabCount(m, "controller_" .. route)
   if route ~= "broadcast" then
-    Private.LabCount(m, revision == 23 and "controller_v23" or "controller_v22")
+    Private.LabCount(m, revision == 24 and "controller_v24" or revision == 23 and "controller_v23" or "controller_v22")
   end
-  if revision == 23 and route == "fast" and cause == "no_target" then
+  if revision >= 23 and route == "fast" and cause == "no_target" then
     Private.LabCount(m, "controller_idle")
   end
   if route == "refresh" and type(cause) == "string" and controllerReasons[cause] then

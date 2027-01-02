@@ -14,6 +14,76 @@ class Cases:
             self.lua=fixture.vm(self.engine)
         self.lua.execute(METER+";MortoizeLabMeter.profile=true")
 
+    def test_frame_scope_and_throttled_siblings(self):
+        self.lua.execute("""
+        local calls,active,depth,opened,closed=0,0,0,0,0
+        Private.StartWrathPositionFrame=function()depth=depth+1;opened=opened+1 end
+        Private.EndWrathPositionFrame=function()depth=depth-1;closed=closed+1 end
+        Private.ActivateAuraEnvironment=function(id)
+          if id then active=active+1;Test.active=id else Test.active=nil end
+        end
+        Test.AddOrdinary('left','FRAME_UPDATE')
+        local data=Test.events.left[1]
+        data.onUpdateThrottle=1
+        local list={left={data}}
+        local function frame()Private.ScanEventsInternal(list,'FRAME_UPDATE',.016)end
+        frame();frame()
+        assert(active==1 and Test.updated.left==1 and not Test.active)
+        local extra={trigger={},statesParameter='all',triggerFunc=function(states,event)
+          assert(depth==1 and Test.active=='left')
+          Private.ScanEventsInternal({},'FRAME_UPDATE')
+          assert(depth==1)
+          calls=calls+1
+          error('protected')
+        end}
+        list.left[2]=extra
+        frame()
+        assert(active==2 and calls==1 and #Test.errors==1 and not Test.active)
+        Now=Now+1
+        frame()
+        assert(active==3 and calls==2 and Test.updated.left==2)
+        assert(depth==0 and opened==6 and closed==6)
+        Private.ScanEventsInternal({left={data}},'TEST')
+        assert(opened==6 and closed==6 and Test.updated.left==3)
+        Private.EndWrathPositionFrame=nil
+        Private.ScanEventsInternal({},'FRAME_UPDATE')
+        assert(depth==0 and opened==6 and closed==6)
+        """)
+
+    def test_unhandled_frame_error_retires_scope_and_is_propagated(self):
+        self.lua.execute("""
+        local depth=0
+        local sentinel={}
+        Private.StartWrathPositionFrame=function()depth=depth+1 end
+        Private.EndWrathPositionFrame=function()depth=depth-1 end
+        Private.ActivateAuraEnvironment=function()error(sentinel)end
+        local ok,err=pcall(Private.ScanEventsInternal,{t={{}}},'FRAME_UPDATE',.016)
+        assert(not ok and err==sentinel and depth==0)
+        assert(starts.frame_dispatch==1 and ends.frame_dispatch==1)
+        """)
+
+    def test_quiet_power_phase_reuses_invocation_uid(self):
+        self.lua.execute("""
+        local meter=MortoizeLabMeter
+        meter.phaseSample=true
+        local lookups,phases,overlays=0,{},0
+        WeakAuras.GetData=function(id)lookups=lookups+1;return {uid=id..lookups}end
+        function meter:AuraStart(uid)return uid end
+        function meter:AuraFinish()end
+        function meter:PhaseStart(uid,key)phases[key]=uid;return uid end
+        function meter:PhaseFinish()end
+        local function overlay(_,s)overlays=overlays+1;return 'back',s.cost end
+        local p={trigger={unit='player',event='Power'},statesParameter='unit',
+          triggerFunc=function(s,e,u)assert(u=='player');return true end,
+          powerCostOverlay=overlay,overlayFuncs={overlay},frameProjection='power_quiet'}
+        local state={show=true,changed=false,cost=10,additionalProgress={{direction='back',width=10}}}
+        local function run()return Test.run({['']=state},p,'owner',1,'FRAME_UPDATE')end
+        assert(not run() and lookups==1 and phases.power=='owner1' and phases.cost=='owner1' and overlays==0)
+        state.cost=7
+        assert(run() and lookups==2 and phases.power=='owner2' and phases.cost=='owner2')
+        assert(overlays==1 and state.additionalProgress[1].width==7 and #Test.errors==0)
+        """)
+
     def test_power_overlay_refresh_and_event_contract(self):
         proto=(ROOT/'WeakAuras/Prototypes.lua').read_text('utf-8-sig')
         code=fixture.section(proto,'  ["Power"] = {','  ["Combat Log"] = {')

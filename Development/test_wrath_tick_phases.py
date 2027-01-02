@@ -76,6 +76,8 @@ class Cases:
         assert(labels.controller_refresh==2 and labels.controller_v22==3)
         assert(labels.controller_reason_no_target==1 and not labels.controller_reason_turn)
         assert(not labels.controller_reason_arbitrary)
+        probe("fast","no_target",24)
+        assert(not labels.controller_v24)
         probe("fast","no_target",23)
         assert(not labels.controller_idle and not labels.controller_v23)
         m.controllerIdle=true
@@ -86,6 +88,12 @@ class Cases:
         assert(labels.controller_idle==1 and labels.controller_v23==3)
         assert(labels.controller_reason_target==1)
         assert(labels.controller_fast==3 and labels.controller_broadcast==2)
+        m.controller24=true
+        probe("fast","no_target",24)
+        probe("refresh","turn",24)
+        probe("broadcast",nil,24)
+        assert(labels.controller_v24==2 and labels.controller_idle==2)
+        assert(labels.controller_reason_turn==1 and labels.controller_broadcast==3)
         m.Count=function()error("optional")end
         probe("refresh","target",22)
         MortoizeLabMeter=nil
@@ -311,6 +319,92 @@ class Cases:
         assert(f(s,'FRAME_UPDATE') and not s.nativeDistance)
         World.visible.target=true;World.positions.target={0,6,8,0}
         assert(f(s,'FRAME_UPDATE') and s.nativeDistance==10 and World.positionReads==8)
+        """)
+
+    def test_dispatch_pairs_across_ticks_preserve_current_geometry(self):
+        for direction_first in (True,False):
+            lua=self.world()
+            lua.globals().directionFirst=direction_first
+            lua.execute(METER+"""
+            m.positionDetail=true;m.rangeDetail=true;m.loopMetrics=true
+            local facing=0
+            GetPlayerFacing=function()facing=facing+1;return 0 end
+            local f=BuildRange('target','<=','8')
+            local s={}
+            for i=1,100 do
+              World.clock=World.clock+.11
+              World.positions.target={0,i,0,0}
+              Private.StartWrathPositionFrame()
+              local d
+              if directionFirst then d=WeakAuras.GetWrathTargetDirection() else assert(f(s,'FRAME_UPDATE')) end
+              World.clock=World.clock+.001
+              if directionFirst then assert(f(s,'FRAME_UPDATE')) else d=WeakAuras.GetWrathTargetDirection() end
+              Private.EndWrathPositionFrame()
+              assert(d.distance3D==i and s.nativeDistance==i and d.direction=='LEFT')
+            end
+            assert(facing==200 and #World.rangeCalls==100 and World.positionReads==600)
+            assert(counts.pos_display+counts.pos_direction==600)
+            if directionFirst then
+              assert(counts.pos_forward==100 and counts.pos_display==200 and not counts.pos_seed)
+            else
+              assert(counts.pos_reverse==100 and counts.pos_direction==200 and counts.pos_seed==100)
+            end
+            """)
+
+    def test_same_clock_motion_both_orders_and_no_public_alias(self):
+        for move,expected in (("World.positions.target={0,6,8,0}",10),
+                              ("World.positions.player={3,-1,0,0}",13),
+                              ("World.positions.player[4]=1;World.positions.target[4]=1",13)):
+            for forward in (True,False):
+                lua=self.world()
+                lua.globals().forward=forward
+                lua.execute(METER+"""
+                m.positionDetail=true;GetPlayerFacing=function()return 0 end
+                local display=WeakAuras.GetWrathDisplayDistance
+                local direction=WeakAuras.GetWrathTargetDirection
+                Private.StartWrathPositionFrame()
+                local a=forward and direction() or display('target')
+                a.distance3D=900;a.sampleTime=200
+                """+move+"""
+                local b=forward and display('target') or direction()
+                assert(b.distance3D=="""+str(expected)+""" and b.sampleTime==100)
+                assert(not b.playerPosition and not b.targetPosition and not b.GUID)
+                assert(World.positionReads==8 and counts.pos_changed==1)
+                assert(not counts.pos_forward and not counts.pos_reverse)
+                Private.EndWrathPositionFrame()
+                """)
+
+    def test_scope_retire_overrides_reentry_and_visibility(self):
+        for change in ("World.guids.target='B'","World.guids.player='P2'",
+                       "local prev=UnitPosition;UnitPosition=function(...)return prev(...)end"):
+            self.world().execute(METER+"""
+            m.positionDetail=true;GetPlayerFacing=function()return 0 end
+            Private.StartWrathPositionFrame()
+            assert(WeakAuras.GetWrathTargetDirection())
+            """+change+"""
+            World.positions.target={0,6,8,0}
+            AssertDisplayDistance('target',6,10)
+            assert(not counts.pos_forward and counts.pos_seed==1 and World.positionReads==8)
+            Private.EndWrathPositionFrame()
+            """)
+        self.world().execute(METER+"""
+        m.positionDetail=true;GetPlayerFacing=function()return 0 end
+        Private.StartWrathPositionFrame()
+        AssertDisplayDistance('target',5,13)
+        Private.StartWrathPositionFrame()
+        assert(WeakAuras.GetWrathTargetDirection() and not counts.pos_reverse)
+        World.visible.target=false
+        AssertDisplayUnknown('target','NOT_VISIBLE')
+        Private.EndWrathPositionFrame()
+        World.visible.target=true
+        World.positions.target={0,6,8,0}
+        AssertDisplayDistance('target',6,10)
+        Private.EndWrathPositionFrame()
+        Private.StartWrathPositionFrame()
+        assert(WeakAuras.GetWrathTargetDirection() and not counts.pos_reverse)
+        World.positionHook=function(u,n)if n==18 then World.guids.target='C' end end
+        AssertDisplayUnknown('target','UNSTABLE_SNAPSHOT')
+        Private.EndWrathPositionFrame()
         """)
 
     def test_both_orders_repeat_every_100ms_without_extra_hitbox_reads(self):

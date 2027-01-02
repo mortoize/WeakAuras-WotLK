@@ -381,23 +381,24 @@ local function atan2(y, x)
   end
 end
 
-local function position(unit)
-  local values = pack(UnitPosition(unit))
-  if values.n ~= 4 then
-    return nil
-  end
-  for index = 1, 4 do
-    if not finite(values[index]) then
-      return nil
-    end
-  end
-  if values[4] < 0 or values[4] ~= floor(values[4]) then
-    return nil
-  end
-  return values
+-- The host is always queried. Only immutable, exactly equal observations
+-- can share a private table, including an exact map and Z check.
+local function checkedPosition(previous, x, y, z, map, ...)
+  if select("#", ...) ~= 0 then return nil end
+  if previous and previous[1] == x and previous[2] == y and previous[3] == z
+      and previous[4] == map then return previous end
+  if not finite(x) or not finite(y) or not finite(z)
+    or not finite(map) or map < 0 or map ~= floor(map) then return nil end
+  return {x, y, z, map}
+end
+
+local function position(unit, previous, meter, key)
+  if meter then Private.LabCount(meter, key) end
+  return checkedPosition(previous, UnitPosition(unit))
 end
 
 local function stablePosition(before, after)
+  if before == after then return true end
   if not after or before[4] ~= after[4] then
     return false
   end
@@ -427,20 +428,27 @@ local function distanceIdentity(unit)
   return player, other
 end
 
-local function readUnitDistance(unit)
+local function readUnitDistance(unit, meter, started, playerGUID, unitGUID, player, other)
   if type(unit) ~= "string" or unit == "" then return nil, "INVALID_UNIT" end
   if type(UnitPosition) ~= "function" or type(GetTime) ~= "function" then
     return nil, "UNSUPPORTED"
   end
-  local playerGUID, unitGUID, reason = distanceIdentity(unit)
-  if not playerGUID then return nil, reason end
-  local started = GetTime()
-  local player, other = position("player"), position(unit)
+  if not playerGUID then
+    local reason
+    playerGUID, unitGUID, reason = distanceIdentity(unit)
+    if not playerGUID then return nil, reason end
+    started = GetTime()
+  end
+  if not player then
+    player = position("player", nil, meter, "pos_display")
+    other = position(unit, nil, meter, "pos_display")
+  end
   if not finite(started) or not player or not other then
     return nil, "POSITION_UNAVAILABLE"
   end
   if player[4] ~= other[4] then return nil, "DIFFERENT_MAP" end
-  local playerAfter, otherAfter = position("player"), position(unit)
+  local playerAfter = position("player", player, meter, "pos_display")
+  local otherAfter = position(unit, other, meter, "pos_display")
   local currentPlayer, currentUnit = distanceIdentity(unit)
   local finished = GetTime()
   if playerGUID ~= currentPlayer or unitGUID ~= currentUnit then
@@ -461,16 +469,16 @@ local function readUnitDistance(unit)
     distance3D = sqrt(squared3D),
     sampleTime = finished,
     kind = "unitCenter",
-  }, "OK", playerAfter, otherAfter
+  }, "OK", player, other
 end
 
 -- Arbitrary visible units, including friendly/group units and self. No facing,
 -- spell/range checker or active scan is involved. Zero is a valid center
 -- distance. This does not replace LibRangeCheck's hitbox/spell-range bounds.
 -- The record deliberately exposes no unit token, GUID, map or coordinates.
-local function measureUnitDistance(unit, meter)
+local function measureUnitDistance(unit, meter, detail)
   if meter then Private.LabCount(meter, "unit_distance") end
-  local ok, value, reason, player, other = pcall(readUnitDistance, unit)
+  local ok, value, reason, player, other = pcall(readUnitDistance, unit, detail)
   if not ok then return nil, "API_ERROR" end
   return value, reason, player, other
 end
@@ -483,6 +491,23 @@ end
 local nativeDistance = Private.GetWrathUnitDistance
 local displayDistances, displayCount, displaySerial, displayClock = {}, 0, 0
 local displayPosition, displayGUID, displayExists, displayVisible, displayTime, displayReader
+
+-- Raw pairs live only inside one synchronous FRAME_UPDATE dispatch.
+-- A nested dispatch abandons the outer pair. Clock equality is insufficient.
+local frameSerial, activeFrame = 0, nil
+function Private.EndWrathPositionFrame()
+  local entry = displayDistances.target
+  if entry and entry.playerPosition then
+    entry.playerPosition, entry.targetPosition, entry.fromDirection = nil, nil, nil
+  end
+  activeFrame = nil
+end
+
+function Private.StartWrathPositionFrame()
+  Private.EndWrathPositionFrame()
+  frameSerial = frameSerial + 1
+  activeFrame = frameSerial
+end
 
 local function clearDisplayDistances()
   if displayCount ~= 0 then displayDistances = {} end
@@ -558,6 +583,9 @@ local function readDisplayDistance(unit, fields, meter)
     clearDisplayDistances()
     return nil, "UNSUPPORTED"
   end
+  local frame = unit == "target" and activeFrame
+  local scoped = frame and displayReader == nativeDistance
+  local detail = unit == "target" and meter and rawget(meter, "positionDetail") == true and meter
   local started = GetTime()
   if not finite(started) or displayClock and started < displayClock then
     clearDisplayDistances()
@@ -572,28 +600,65 @@ local function readDisplayDistance(unit, fields, meter)
   end
   displayClock = now
   local cached = displayDistances[unit]
-  if cached and cached.playerPosition and now ~= cached.value.sampleTime then
+  local firstPlayer, firstTarget
+  if not scoped and cached and cached.playerPosition and now ~= cached.value.sampleTime then
     cached.playerPosition, cached.targetPosition = nil, nil
   end
   if cached and cached.player == playerGUID and cached.other == unitGUID
     and now >= cached.value.sampleTime and now - cached.value.sampleTime < 0.1 then
-    displaySerial = displaySerial + 1
-    cached.used = displaySerial
-    if meter then Private.LabCount(meter, "distance_hit") end
-    return fields and cached.value or copyDistance(cached.value), "OK", true
+    local hit = true
+    if scoped and cached.fromDirection and cached.playerPosition then
+      firstPlayer = position("player", cached.playerPosition, detail, "pos_display")
+      firstTarget = position(unit, cached.targetPosition, detail, "pos_display")
+      if not firstPlayer or not firstTarget then
+        removeDisplayDistance(unit)
+        return nil, "POSITION_UNAVAILABLE"
+      end
+      hit = firstPlayer == cached.playerPosition and firstTarget == cached.targetPosition
+      if hit then
+        local currentPlayer, currentUnit = distanceIdentity(unit)
+        local checked = GetTime()
+        if currentPlayer ~= playerGUID or currentUnit ~= unitGUID or not sameDistanceReaders()
+          or displayDistances.target ~= cached or frame ~= activeFrame or not finite(checked)
+          or checked < now or checked - cached.value.sampleTime >= 0.1 then
+          removeDisplayDistance(unit)
+          return nil, "UNSTABLE_SNAPSHOT"
+        end
+        displayClock = checked
+        if detail then Private.LabCount(detail, "pos_forward") end
+      elseif detail then Private.LabCount(detail, "pos_changed") end
+    elseif detail then Private.LabCount(detail, "pos_hit") end
+    if hit then
+      displaySerial = displaySerial + 1
+      cached.used = displaySerial
+      if meter then Private.LabCount(meter, "distance_hit") end
+      return fields and cached.value or copyDistance(cached.value), "OK", true
+    end
   end
   removeDisplayDistance(unit)
   local value, playerPosition, targetPosition
-  if unit == "target" and displayReader == nativeDistance then
-    value, reason, playerPosition, targetPosition = measureUnitDistance(unit, meter)
+  if scoped then
+    -- The initial identity and time checks above already bracket this
+    -- read. Keep readUnitDistance's final checks and the outer protection.
+    if meter then Private.LabCount(meter, "unit_distance") end
+    value, reason, playerPosition, targetPosition =
+      readUnitDistance(unit, detail, now, playerGUID, unitGUID, firstPlayer, firstTarget)
+  elseif unit == "target" and displayReader == nativeDistance then
+    value, reason, playerPosition, targetPosition = measureUnitDistance(unit, meter, detail)
   else
     value, reason = Private.GetWrathUnitDistance(unit)
   end
   if value == nil then return nil, reason end
-  local currentPlayer, currentUnit = distanceIdentity(unit)
-  local finished = GetTime()
-  if playerGUID ~= currentPlayer or unitGUID ~= currentUnit then
-    return nil, "UNIT_CHANGED"
+  local finished
+  if scoped then
+    if frame ~= activeFrame then return nil, "UNSTABLE_SNAPSHOT" end
+    finished = value.sampleTime
+  else
+    local currentPlayer, currentUnit = distanceIdentity(unit)
+    finished = GetTime()
+    if playerGUID ~= currentPlayer or unitGUID ~= currentUnit then
+      return nil, "UNIT_CHANGED"
+    end
   end
   if not finite(finished) or finished < now or finished - started > 0.3 or not sameDistanceReaders() then
     clearDisplayDistances()
@@ -614,9 +679,10 @@ local function readDisplayDistance(unit, fields, meter)
   end
   displaySerial = displaySerial + 1
   displayDistances[unit] = { player = playerGUID, other = unitGUID,
-    value = copyDistance(value), used = displaySerial,
+    value = scoped and value or copyDistance(value), used = displaySerial,
     playerPosition = playerPosition, targetPosition = targetPosition }
   displayCount = displayCount + 1
+  if scoped and detail then Private.LabCount(detail, "pos_seed") end
   return fields and displayDistances[unit].value or copyDistance(value), "OK"
 end
 
@@ -657,16 +723,14 @@ function Private.GetWrathDisplayDistanceFields(unit)
 end
 
 local directions = { "FRONT", "FRONT_LEFT", "LEFT", "BACK_LEFT", "BACK", "BACK_RIGHT", "RIGHT", "FRONT_RIGHT" }
-local function samePoint(a, b)
-  return b and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
-end
-
 local function readDirection(meter)
   if type(UnitPosition) ~= "function" or type(GetPlayerFacing) ~= "function" or type(GetTime) ~= "function" then
     return nil, "UNSUPPORTED"
   end
   -- Replacements of the independent display reader keep full ownership.
   updateDistanceReaders()
+  local frame = activeFrame
+  local probes = meter and rawget(meter, "positionDetail") == true and meter
   local entry = displayDistances.target
   local share = displayReader == nativeDistance
   local before, reason = identity(false)
@@ -675,28 +739,34 @@ local function readDirection(meter)
   end
   local started = GetTime()
   local facingReader = GetPlayerFacing
-  -- The normal display TTL is never a direction TTL. A private display
-  -- snapshot at the exact same clock tick can supply the first position
-  -- pair only after both current positions and maps match it exactly.
-  local reverse = share and entry and entry.playerPosition and entry.value.sampleTime == started
+  -- A paired dispatch can span clock ticks. Always query both current
+  -- positions and both headings before accepting the shared observations.
+  local reverse = share and entry and entry.playerPosition and not entry.fromDirection
+    and (entry.value.sampleTime == started or (frame and finite(started)
+      and started >= entry.value.sampleTime and started - entry.value.sampleTime < 0.1))
     and entry.player == before.player and entry.other == before.target
   local heading = GetPlayerFacing()
-  local player, target = position("player"), position("target")
+  local player = position("player", reverse and entry.playerPosition, probes, "pos_direction")
+  local target = position("target", reverse and entry.targetPosition, probes, "pos_direction")
   if not finite(started) or not player or not target or not finite(heading) then
     return nil, "POSITION_UNAVAILABLE"
   end
   if player[4] ~= target[4] then
     return nil, "DIFFERENT_MAP"
   end
-  reverse = reverse and samePoint(player, entry.playerPosition) and samePoint(target, entry.targetPosition)
-    and entry == displayDistances.target and sameDistanceReaders()
+  if reverse and (player ~= entry.playerPosition or target ~= entry.targetPosition) then
+    reverse = false
+    if probes then Private.LabCount(probes, "pos_changed") end
+  end
+  reverse = reverse and entry == displayDistances.target and sameDistanceReaders() and frame == activeFrame
   local playerAfter, targetAfter
   if reverse then
     playerAfter, targetAfter = entry.playerPosition, entry.targetPosition
   else
-    playerAfter, targetAfter = position("player"), position("target")
+    playerAfter = position("player", player, probes, "pos_direction")
+    targetAfter = position("target", target, probes, "pos_direction")
   end
-  if entry then entry.playerPosition, entry.targetPosition = nil, nil end
+  if entry then entry.playerPosition, entry.targetPosition, entry.fromDirection = nil, nil, nil end
   local headingAfter, finished = GetPlayerFacing(), GetTime()
   if not sameIdentity(before, false) then
     return nil, "TARGET_CHANGED"
@@ -734,10 +804,15 @@ local function readDirection(meter)
   }
   -- The next display read still checks player and target visibility, GUIDs,
   -- time and reader identities. Never lend the mutable direction result.
-  if share and entry == displayDistances.target and (not displayClock or started >= displayClock)
+  if share and frame == activeFrame and entry == displayDistances.target and (not displayClock or started >= displayClock)
     and sameDistanceReaders() then
     local detail = meter and rawget(meter, "rangeDetail") == true
     if reverse and detail then Private.LabCount(meter, "distance_reverse") end
+    if reverse and frame and probes then Private.LabCount(probes, "pos_reverse") end
+    if frame and entry and (entry.player ~= before.player or entry.other ~= before.target) then
+      removeDisplayDistance("target")
+      entry = nil
+    end
     if not entry and displayCount < 64 then
       displaySerial = displaySerial + 1
       displayDistances.target = { player = before.player, other = before.target, used = displaySerial,
@@ -751,6 +826,11 @@ local function readDirection(meter)
       entry.value.sampleTime = finished
       displayClock = finished
       if meter and rawget(meter, "loopMetrics") == true then Private.LabCount(meter, "distance_seed") end
+    end
+    local current = frame and displayDistances.target
+    if current and current.player == before.player and current.other == before.target
+        and current.value.sampleTime == finished then
+      current.playerPosition, current.targetPosition, current.fromDirection = player, target, true
     end
   end
   return result, "OK"
